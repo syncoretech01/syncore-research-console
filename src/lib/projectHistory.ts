@@ -7,6 +7,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { RESEARCH_ROOT } from "./fileUtils";
+import { isValidSegment, resolveProjectPath } from "./pathSafety";
+import { metaString, metaStringArray } from "./text";
 
 /** Subfolders we summarise/list for each project. */
 const SUBFOLDERS = ["raw", "clean", "reports"] as const;
@@ -58,34 +60,9 @@ export interface ProjectDetail {
   prompts: ProjectPrompts;
 }
 
-/** A project id must be a bare folder name (no traversal, no separators). */
-export function isValidProjectId(id: string): boolean {
-  if (!id || typeof id !== "string") return false;
-  if (id.includes("..") || id.includes("/") || id.includes("\\") || id.includes(":")) {
-    return false;
-  }
-  return true;
-}
-
-/** Resolve a project id to an absolute path strictly inside RESEARCH_ROOT. */
-export function resolveProjectPath(id: string): string | null {
-  if (!isValidProjectId(id)) return null;
-  const root = path.resolve(RESEARCH_ROOT);
-  const full = path.resolve(root, id);
-  const prefix = root.toLowerCase() + path.sep;
-  if (!full.toLowerCase().startsWith(prefix)) return null;
-  return full;
-}
-
-function metaString(meta: Record<string, unknown> | null, key: string): string {
-  const value = meta?.[key];
-  return typeof value === "string" ? value : "";
-}
-
-function metaStringArray(meta: Record<string, unknown> | null, key: string): string[] {
-  const value = meta?.[key];
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
-}
+/** Back-compat re-exports — the shared logic now lives in `pathSafety`. */
+export const isValidProjectId = isValidSegment;
+export { resolveProjectPath };
 
 async function readMetadata(projectDir: string): Promise<Record<string, unknown> | null> {
   try {

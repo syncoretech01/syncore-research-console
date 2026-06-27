@@ -11,6 +11,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { resolveProjectPath, getProjectDetail } from "./projectHistory";
+import { isInside, isValidSegment } from "./pathSafety";
+import { metaString, escapeHtml } from "./text";
 import { slugify, timestamp } from "./fileUtils";
 import { modeLabel, serviceLabel } from "./researchModes";
 import { CHANNEL_LABELS, type Channel } from "./researchCommands";
@@ -36,24 +38,10 @@ const PROMPT_FILES = new Set([
 ]);
 
 /** A report id is a bare filename used as an index key — reject path chars. */
-export function isValidReportId(id: string): boolean {
-  if (!id || typeof id !== "string") return false;
-  return !(id.includes("..") || id.includes("/") || id.includes("\\") || id.includes(":"));
-}
+export const isValidReportId = isValidSegment;
 
 function reportsDir(projectRoot: string): string {
   return path.join(projectRoot, "reports");
-}
-
-function isInside(root: string, target: string): boolean {
-  const r = path.resolve(root).toLowerCase();
-  const t = path.resolve(target).toLowerCase();
-  return t === r || t.startsWith(r + path.sep);
-}
-
-function metaString(meta: Record<string, unknown> | null, key: string): string {
-  const value = meta?.[key];
-  return typeof value === "string" ? value : "";
 }
 
 function classify(name: string): ReportType {
@@ -156,14 +144,6 @@ export async function getReport(projectId: string, reportId: string): Promise<Re
 }
 
 // ---- Markdown -> HTML (small, dependency-free, safe) ----
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function inline(text: string): string {
   let s = escapeHtml(text);

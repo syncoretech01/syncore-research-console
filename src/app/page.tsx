@@ -17,6 +17,7 @@ import {
   serviceLabel,
   type Preset,
 } from "@/lib/researchModes";
+import { channelLabel } from "@/lib/labels";
 
 type CardId = "exa" | "reddit" | "twitter" | "youtube" | "github" | "webpage";
 
@@ -210,16 +211,6 @@ interface ProjectDetailResponse {
   error?: string;
 }
 
-const CHANNEL_LABEL_MAP: Record<string, string> = {
-  exa: "Exa Web Search",
-  reddit: "Reddit Search",
-  twitter: "Twitter/X Search",
-  github_repos: "GitHub Repo Search",
-  github_code: "GitHub Code Search",
-  webpage: "Webpage Reader",
-  youtube: "YouTube Transcript",
-};
-const channelLabel = (id: string) => CHANNEL_LABEL_MAP[id] ?? id;
 
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;

@@ -10,6 +10,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { getProjectDetail, resolveProjectPath, type FileInfo } from "./projectHistory";
+import { metaString } from "./text";
 import { modeLabel, serviceLabel } from "./researchModes";
 import { CHANNEL_LABELS, type Channel } from "./researchCommands";
 
@@ -48,11 +49,6 @@ const TEXT_EXTENSIONS = new Set([
 
 function isTextFile(name: string): boolean {
   return TEXT_EXTENSIONS.has(path.extname(name).toLowerCase());
-}
-
-function metaString(meta: Record<string, unknown> | null, key: string): string {
-  const value = meta?.[key];
-  return typeof value === "string" ? value : "";
 }
 
 /** Choose a backtick fence longer than any run inside the content. */

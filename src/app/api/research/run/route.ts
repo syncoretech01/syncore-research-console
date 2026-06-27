@@ -33,6 +33,7 @@ import {
 } from "@/lib/researchCommands";
 import { cleanYoutubeTranscripts } from "@/lib/youtubeTranscript";
 import { modeLabel, serviceLabel } from "@/lib/researchModes";
+import type { StepResult } from "@/lib/apiTypes";
 
 // child_process requires the Node.js runtime; this route is never cached.
 export const runtime = "nodejs";
@@ -77,20 +78,6 @@ const RunSchema = z.object({
   youtubePurpose: z.string().trim().default(""),
   youtubeNotes: z.string().trim().default(""),
 });
-
-interface StepResult {
-  channel: string;
-  label: string;
-  command: string;
-  success: boolean;
-  exitCode: number | null;
-  durationMs: number;
-  stdoutPreview: string;
-  stderrPreview: string;
-  file?: string;
-  error?: string;
-  warning?: string;
-}
 
 function preview(text: string): string {
   return text.length > PREVIEW_LIMIT

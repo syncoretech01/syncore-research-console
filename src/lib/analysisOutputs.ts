@@ -11,6 +11,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { resolveProjectPath, getProjectDetail } from "./projectHistory";
+import { isInside, isValidSegment } from "./pathSafety";
+import { metaString } from "./text";
 import { slugify, timestamp } from "./fileUtils";
 import { modeLabel, serviceLabel } from "./researchModes";
 import { CHANNEL_LABELS, type Channel } from "./researchCommands";
@@ -35,25 +37,10 @@ export interface AnalysisOutputMeta {
 }
 
 /** An output id is only ever used as an index lookup — still reject path chars. */
-export function isValidOutputId(id: string): boolean {
-  if (!id || typeof id !== "string") return false;
-  return !(id.includes("..") || id.includes("/") || id.includes("\\") || id.includes(":"));
-}
+export const isValidOutputId = isValidSegment;
 
 function outputsDir(projectRoot: string): string {
   return path.join(projectRoot, "reports", "analysis-outputs");
-}
-
-/** True when `target` is inside (or equal to) `root`. */
-function isInside(root: string, target: string): boolean {
-  const r = path.resolve(root).toLowerCase();
-  const t = path.resolve(target).toLowerCase();
-  return t === r || t.startsWith(r + path.sep);
-}
-
-function metaString(meta: Record<string, unknown> | null, key: string): string {
-  const value = meta?.[key];
-  return typeof value === "string" ? value : "";
 }
 
 function isValidEntry(entry: unknown): entry is AnalysisOutputMeta {

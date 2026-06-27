@@ -23,16 +23,8 @@ export const CHANNELS = [
 
 export type Channel = (typeof CHANNELS)[number];
 
-/** Human-friendly labels for the UI. */
-export const CHANNEL_LABELS: Record<Channel, string> = {
-  exa: "Exa Web Search",
-  reddit: "Reddit Search",
-  twitter: "Twitter/X Search",
-  github_repos: "GitHub Repo Search",
-  github_code: "GitHub Code Search",
-  webpage: "Webpage Reader",
-  youtube: "YouTube Transcript",
-};
+/** Human-friendly labels (single source lives in `labels.ts`). */
+export { CHANNEL_LABELS } from "./labels";
 
 /** Channels that cannot run without a query/topic. */
 export const QUERY_CHANNELS: Channel[] = [
