@@ -12,8 +12,8 @@ interface SettingsResponse {
 }
 
 /** Collapsible Settings card — edits the app-level config file. */
-export default function SettingsPanel() {
-  const [open, setOpen] = useState(false);
+export default function SettingsPanel({ defaultOpen = false }: { defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);

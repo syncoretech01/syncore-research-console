@@ -659,7 +659,7 @@ export default function ProjectHistory({
   const detailProject = detail?.project;
 
   return (
-    <section className={mode === "single" ? "space-y-6" : "mt-10 border-t border-zinc-800 pt-8"}>
+    <section className={mode === "single" ? "space-y-6" : "space-y-4"}>
       {mode === "list" && (
         <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
