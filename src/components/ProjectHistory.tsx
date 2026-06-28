@@ -1,12 +1,30 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { modeLabel, serviceLabel } from "@/lib/researchModes";
 import { channelLabel } from "@/lib/labels";
 import { inputClass, labelClass } from "@/components/ui";
 import CopyablePrompt from "@/components/CopyablePrompt";
+import WorkflowStepper from "@/components/WorkflowStepper";
 
 // ---- Project History ----
+
+type WorkspaceTab = "overview" | "sourcepack" | "analysis" | "reports";
+
+const WORKSPACE_TABS: { id: WorkspaceTab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "sourcepack", label: "Source Pack" },
+  { id: "analysis", label: "Analysis" },
+  { id: "reports", label: "Reports" },
+];
+
+const STEP_FOR_TAB: Record<WorkspaceTab, number> = {
+  overview: 0,
+  sourcepack: 1,
+  analysis: 3,
+  reports: 4,
+};
 
 interface ProjectSummary {
   id: string;
@@ -205,11 +223,18 @@ interface PrintHtmlResponse {
   details?: string[];
 }
 
-export default function ProjectHistory() {
+export default function ProjectHistory({
+  mode = "list",
+  projectId,
+}: {
+  mode?: "list" | "single";
+  projectId?: string;
+}) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   // Starts true because the list auto-loads on mount.
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
   const [error, setError] = useState<string | null>(null);
 
   const [openId, setOpenId] = useState<string | null>(null);
@@ -297,11 +322,12 @@ export default function ProjectHistory() {
   }
 
   useEffect(() => {
+    if (mode !== "list") return;
     // Intentional one-time data fetch on mount (setState runs only after the
     // request resolves). This is the documented exception to set-state-in-effect.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
-  }, [load]);
+  }, [load, mode]);
 
   function resetProjectScopedState() {
     setSpResult(null);
@@ -377,12 +403,14 @@ export default function ProjectHistory() {
     void loadReports(id);
   }
 
-  function closeDetail() {
-    setOpenId(null);
-    setDetail(null);
-    setDetailError(null);
-    resetProjectScopedState();
-  }
+  // In single-project mode, open the given project once on mount / id change.
+  useEffect(() => {
+    if (mode === "single" && projectId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void openProject(projectId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, projectId]);
 
   async function generateSourcePack() {
     if (!openId) return;
@@ -631,7 +659,9 @@ export default function ProjectHistory() {
   const detailProject = detail?.project;
 
   return (
-    <section className="mt-10 border-t border-zinc-800 pt-8">
+    <section className={mode === "single" ? "space-y-6" : "mt-10 border-t border-zinc-800 pt-8"}>
+      {mode === "list" && (
+        <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold">Project History</h2>
@@ -687,13 +717,12 @@ export default function ProjectHistory() {
                 <span className="text-xs text-zinc-500">
                   {p.createdAt ? formatDate(p.createdAt) : "unknown date"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void openProject(p.id)}
+                <Link
+                  href={`/projects/${encodeURIComponent(p.id)}`}
                   className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold transition hover:bg-indigo-500"
                 >
                   View Project
-                </button>
+                </Link>
               </div>
               {!p.hasMetadata && (
                 <p className="mt-2 text-xs text-amber-400">
@@ -704,18 +733,19 @@ export default function ProjectHistory() {
           ))}
         </div>
       )}
+        </>
+      )}
 
       {openId && (
-        <div className="mt-5 rounded-xl border border-indigo-500/40 bg-zinc-900/60 p-5">
+        <div className="rounded-xl border border-indigo-500/40 bg-zinc-900/60 p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="text-base font-semibold">{detailProject?.projectName ?? openId}</h3>
-            <button
-              type="button"
-              onClick={closeDetail}
+            <Link
+              href="/"
               className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium transition hover:bg-zinc-700"
             >
-              Close
-            </button>
+              ← Back
+            </Link>
           </div>
 
           {detailLoading && <p className="text-sm text-zinc-400">Opening project...</p>}
@@ -725,6 +755,26 @@ export default function ProjectHistory() {
 
           {detail && detailProject && (
             <div className="space-y-4">
+              <WorkflowStepper current={STEP_FOR_TAB[activeTab]} />
+              <div className="flex flex-wrap gap-2 border-b border-zinc-800 pb-2">
+                {WORKSPACE_TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setActiveTab(t.id)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                      activeTab === t.id
+                        ? "bg-indigo-600 text-white"
+                        : "border border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {activeTab === "overview" && (
+                <>
               <p className="break-all font-mono text-xs text-emerald-400">{detailProject.fullPath}</p>
 
               {!detailProject.hasMetadata && (
@@ -794,6 +844,11 @@ export default function ProjectHistory() {
                   </div>
                 )}
 
+                </>
+              )}
+
+              {activeTab === "sourcepack" && (
+                <>
               {/* AI Source Pack */}
               <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-950/50 p-4">
                 <div>
@@ -943,6 +998,11 @@ export default function ProjectHistory() {
                 )}
               </div>
 
+                </>
+              )}
+
+              {activeTab === "analysis" && (
+                <>
               {/* Analysis Outputs */}
               <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-950/50 p-4">
                 <div>
@@ -1145,6 +1205,11 @@ export default function ProjectHistory() {
                 )}
               </div>
 
+                </>
+              )}
+
+              {activeTab === "reports" && (
+                <>
               {/* Report Library */}
               <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-950/50 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1283,6 +1348,8 @@ export default function ProjectHistory() {
                   </div>
                 )}
               </div>
+                </>
+              )}
             </div>
           )}
         </div>

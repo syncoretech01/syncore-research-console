@@ -182,7 +182,8 @@ export async function listProjects(): Promise<ProjectSummary[]> {
     return [];
   }
 
-  const dirs = entries.filter((e) => e.isDirectory());
+  // Skip dot-folders such as the app-config dir `.syncore`.
+  const dirs = entries.filter((e) => e.isDirectory() && !e.name.startsWith("."));
   const summarized = await Promise.all(
     dirs.map((dir) => summarizeProject(dir.name, path.join(RESEARCH_ROOT, dir.name))),
   );

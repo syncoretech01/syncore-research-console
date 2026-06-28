@@ -13,6 +13,7 @@ import { RESEARCH_ROOT } from "./fileUtils";
  */
 export function isValidSegment(id: string): boolean {
   if (!id || typeof id !== "string") return false;
+  if (id.startsWith(".")) return false; // no dot-folders (e.g. the .syncore config dir)
   return !(id.includes("..") || id.includes("/") || id.includes("\\") || id.includes(":"));
 }
 
