@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   RESEARCH_MODES,
   SERVICE_FOCUS,
@@ -17,8 +17,20 @@ import {
 } from "@/lib/researchModes";
 import { inputClass, labelClass } from "@/components/ui";
 import CopyablePrompt from "@/components/CopyablePrompt";
+import { useToast } from "@/components/Toaster";
 
 type CardId = "exa" | "reddit" | "twitter" | "youtube" | "github" | "webpage";
+
+const FORM_KEY = "syncore.research.form.v1";
+
+const DEFAULT_SELECTED: Record<CardId, boolean> = {
+  exa: true,
+  reddit: false,
+  twitter: false,
+  youtube: false,
+  github: false,
+  webpage: false,
+};
 
 interface ToolStatus {
   available: boolean;
@@ -142,14 +154,7 @@ export default function ResearchConsole() {
   const [serviceFocus, setServiceFocus] = useState<Record<string, boolean>>({});
 
   // Channel selection (card-level)
-  const [selected, setSelected] = useState<Record<CardId, boolean>>({
-    exa: true,
-    reddit: false,
-    twitter: false,
-    youtube: false,
-    github: false,
-    webpage: false,
-  });
+  const [selected, setSelected] = useState<Record<CardId, boolean>>(DEFAULT_SELECTED);
 
   // Channel inputs
   const [exaQueriesText, setExaQueriesText] = useState("");
@@ -183,9 +188,136 @@ export default function ResearchConsole() {
   const [liveResults, setLiveResults] = useState<StepResult[]>([]);
   const [liveFolder, setLiveFolder] = useState<string | null>(null);
 
-  // Seed result-limit and transcript-language defaults from saved settings (once).
+  const toast = useToast();
+
+  // ---- Form persistence (localStorage) ----
+  const formJson = JSON.stringify({
+    projectName,
+    researchMode,
+    baseTopic,
+    market,
+    icp,
+    exclusions,
+    notes,
+    limit,
+    serviceFocus,
+    selected,
+    exaQueriesText,
+    exaFetchUrlsText,
+    redditQueriesText,
+    redditSubreddit,
+    twitterQueriesText,
+    twitterAccountsText,
+    githubRepoQueriesText,
+    githubCodeQueriesText,
+    githubRepo,
+    githubIssueKeyword,
+    webpageUrlsText,
+    webpagePurpose,
+    webpageLabelsText,
+    youtubeUrlsText,
+    youtubeLanguage,
+    youtubePurpose,
+    youtubeNotes,
+  });
+  const skipSave = useRef(true);
   useEffect(() => {
-    const seed = async () => {
+    // Skip the first commit (mount defaults) so we never clobber a saved form.
+    if (skipSave.current) {
+      skipSave.current = false;
+      return;
+    }
+    try {
+      localStorage.setItem(FORM_KEY, formJson);
+    } catch {
+      // ignore storage errors (private mode / quota)
+    }
+  }, [formJson]);
+
+  function applySavedForm(f: Record<string, unknown>) {
+    const str = (k: string, set: (v: string) => void) => {
+      if (typeof f[k] === "string") set(f[k] as string);
+    };
+    str("projectName", setProjectName);
+    str("researchMode", setResearchMode);
+    str("baseTopic", setBaseTopic);
+    str("market", setMarket);
+    str("icp", setIcp);
+    str("exclusions", setExclusions);
+    str("notes", setNotes);
+    str("limit", setLimit);
+    str("redditSubreddit", setRedditSubreddit);
+    str("githubRepo", setGithubRepo);
+    str("githubIssueKeyword", setGithubIssueKeyword);
+    str("webpagePurpose", setWebpagePurpose);
+    str("youtubeLanguage", setYoutubeLanguage);
+    str("youtubePurpose", setYoutubePurpose);
+    str("youtubeNotes", setYoutubeNotes);
+    str("exaQueriesText", setExaQueriesText);
+    str("exaFetchUrlsText", setExaFetchUrlsText);
+    str("redditQueriesText", setRedditQueriesText);
+    str("twitterQueriesText", setTwitterQueriesText);
+    str("twitterAccountsText", setTwitterAccountsText);
+    str("githubRepoQueriesText", setGithubRepoQueriesText);
+    str("githubCodeQueriesText", setGithubCodeQueriesText);
+    str("webpageUrlsText", setWebpageUrlsText);
+    str("webpageLabelsText", setWebpageLabelsText);
+    str("youtubeUrlsText", setYoutubeUrlsText);
+    if (f.serviceFocus && typeof f.serviceFocus === "object") {
+      setServiceFocus(f.serviceFocus as Record<string, boolean>);
+    }
+    if (f.selected && typeof f.selected === "object") {
+      setSelected(f.selected as Record<CardId, boolean>);
+    }
+  }
+
+  function clearForm() {
+    try {
+      localStorage.removeItem(FORM_KEY);
+    } catch {
+      // ignore
+    }
+    setProjectName("");
+    setBaseTopic("");
+    setMarket("");
+    setIcp("");
+    setExclusions("");
+    setNotes("");
+    setExaQueriesText("");
+    setExaFetchUrlsText("");
+    setRedditQueriesText("");
+    setRedditSubreddit("");
+    setTwitterQueriesText("");
+    setTwitterAccountsText("");
+    setGithubRepoQueriesText("");
+    setGithubCodeQueriesText("");
+    setGithubRepo("");
+    setGithubIssueKeyword("");
+    setWebpageUrlsText("");
+    setWebpageLabelsText("");
+    setYoutubeUrlsText("");
+    setYoutubeNotes("");
+    setServiceFocus({});
+    setSelected(DEFAULT_SELECTED);
+    setGenHints({});
+    setFormError(null);
+    toast("Form cleared", "info");
+  }
+
+  // Restore the saved form, or seed defaults from settings on first use.
+  useEffect(() => {
+    const init = async () => {
+      let saved: Record<string, unknown> | null = null;
+      try {
+        const raw = localStorage.getItem(FORM_KEY);
+        if (raw) saved = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        saved = null;
+      }
+      if (saved) {
+        applySavedForm(saved);
+        return;
+      }
       try {
         const res = await fetch("/api/settings");
         const data: { config?: { defaultLimit: number; defaultSubLangs: string } } =
@@ -195,10 +327,10 @@ export default function ResearchConsole() {
           setYoutubeLanguage(data.config.defaultSubLangs);
         }
       } catch {
-        // ignore — keep the built-in defaults
+        // ignore — keep built-in defaults
       }
     };
-    void seed();
+    void init();
   }, []);
 
   function toggleCard(id: CardId) {
@@ -417,17 +549,36 @@ export default function ResearchConsole() {
               prompts: event.prompts,
               generatedAnalysisPrompt: event.generatedAnalysisPrompt,
             });
+            toast(`Research complete — ${event.results?.length ?? 0} steps`, "success");
           } else if (event.type === "error") {
             setFormError(event.error ?? "Research run failed.");
+            toast("Research run failed", "error");
           }
         }
       }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Research run failed.");
+      toast("Research run failed", "error");
     } finally {
       setRunLoading(false);
     }
   }
+
+  // Ctrl/Cmd+Enter runs research from anywhere on the page.
+  const runRef = useRef(runResearch);
+  useEffect(() => {
+    runRef.current = runResearch;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        void runRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <>
@@ -611,6 +762,13 @@ export default function ResearchConsole() {
               className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold transition hover:bg-emerald-500"
             >
               Generate Suggested Channel Inputs
+            </button>
+            <button
+              type="button"
+              onClick={clearForm}
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm font-medium transition hover:bg-zinc-700"
+            >
+              Clear form
             </button>
             <span className="text-xs text-zinc-500">
               Fills each channel below from the selected mode &amp; focus (local templates, no AI).

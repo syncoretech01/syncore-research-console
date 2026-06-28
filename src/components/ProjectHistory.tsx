@@ -7,6 +7,7 @@ import { channelLabel } from "@/lib/labels";
 import { inputClass, labelClass } from "@/components/ui";
 import CopyablePrompt from "@/components/CopyablePrompt";
 import WorkflowStepper from "@/components/WorkflowStepper";
+import { useToast } from "@/components/Toaster";
 
 // ---- Project History ----
 
@@ -235,6 +236,7 @@ export default function ProjectHistory({
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
 
   const [openId, setOpenId] = useState<string | null>(null);
@@ -432,8 +434,12 @@ export default function ProjectHistory({
         }),
       });
       const data: SourcePackResponse = await res.json();
-      if (data.success) setSpResult(data);
-      else setSpError(data.error ?? "Failed to generate source pack.");
+      if (data.success) {
+        setSpResult(data);
+        toast("Source pack generated", "success");
+      } else {
+        setSpError(data.error ?? "Failed to generate source pack.");
+      }
     } catch (e) {
       setSpError(e instanceof Error ? e.message : "Failed to generate source pack.");
     } finally {
@@ -470,6 +476,7 @@ export default function ProjectHistory({
       if (data.success) {
         setLocalResult({ success: true, model: data.model, savedPath: data.savedPath });
         await loadOutputs(openId);
+        toast("Local analysis saved", "success");
       } else {
         setLocalError(data.error ?? data.details?.join(", ") ?? "Local analysis failed.");
       }
@@ -505,6 +512,7 @@ export default function ProjectHistory({
         setAoTitle("");
         setAoContent("");
         await loadOutputs(openId);
+        toast("Analysis output saved", "success");
       } else {
         setAoError(data.error ?? data.details?.join(", ") ?? "Failed to save output.");
       }
@@ -585,8 +593,12 @@ export default function ProjectHistory({
         }),
       });
       const data: FinalReportResponse = await res.json();
-      if (data.success) setFrResult(data);
-      else setFrError(data.error ?? data.details?.join(", ") ?? "Failed to generate final report.");
+      if (data.success) {
+        setFrResult(data);
+        toast("Final report generated", "success");
+      } else {
+        setFrError(data.error ?? data.details?.join(", ") ?? "Failed to generate final report.");
+      }
     } catch (e) {
       setFrError(e instanceof Error ? e.message : "Failed to generate final report.");
     } finally {

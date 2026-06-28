@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { inputClass, labelClass } from "./ui";
+import { useToast } from "./Toaster";
 import type { AppConfig } from "@/lib/appConfig";
 
 interface SettingsResponse {
@@ -13,6 +14,7 @@ interface SettingsResponse {
 
 /** Collapsible Settings card — edits the app-level config file. */
 export default function SettingsPanel({ defaultOpen = false }: { defaultOpen?: boolean }) {
+  const toast = useToast();
   const [open, setOpen] = useState(defaultOpen);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [loading, setLoading] = useState(false);
@@ -67,6 +69,7 @@ export default function SettingsPanel({ defaultOpen = false }: { defaultOpen?: b
       if (data.success && data.config) {
         setConfig(data.config);
         setSaved(true);
+        toast("Settings saved", "success");
       } else {
         setError(data.error ?? data.details?.join(", ") ?? "Failed to save settings.");
       }
