@@ -18,10 +18,9 @@ import {
 import { inputClass, labelClass } from "@/components/ui";
 import CopyablePrompt from "@/components/CopyablePrompt";
 import { useToast } from "@/components/Toaster";
+import { FORM_KEY } from "@/lib/researchForm";
 
 type CardId = "exa" | "reddit" | "twitter" | "youtube" | "github" | "webpage";
-
-const FORM_KEY = "syncore.research.form.v1";
 
 const DEFAULT_SELECTED: Record<CardId, boolean> = {
   exa: true,

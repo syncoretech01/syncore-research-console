@@ -44,7 +44,7 @@ Everything else is fully automated. (Phases 3, 9, 13 may ask you to *try things 
 | 6 | Source Pack signal-to-noise | Enhancement | ✅ |
 | 7 | Workspace layout + project route + tabs + stepper | UX | ✅ (sidebar shell + routes: `/`, `/projects`, `/projects/[id]` tabs+stepper, `/settings`, `/diagnostics`) |
 | 8 | UX polish (toasts, persistence, shortcuts, health pill) | UX | ✅ |
-| 9 | Re-run / duplicate + export bundle + open folder | Feature | ☐ |
+| 9 | Re-run / duplicate + export bundle + open folder | Feature | ✅ |
 | 10 | Cross-project search & tags | Feature | ☐ |
 | 11 | Prospect mode | Feature | ☐ |
 | 12 | More channels (HN, Product Hunt, news) | Feature | ☐ |

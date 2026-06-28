@@ -8,6 +8,8 @@ import { inputClass, labelClass } from "@/components/ui";
 import CopyablePrompt from "@/components/CopyablePrompt";
 import WorkflowStepper from "@/components/WorkflowStepper";
 import { useToast } from "@/components/Toaster";
+import { useRouter } from "next/navigation";
+import { FORM_KEY, metadataToForm } from "@/lib/researchForm";
 
 // ---- Project History ----
 
@@ -237,6 +239,8 @@ export default function ProjectHistory({
   const [loaded, setLoaded] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
   const toast = useToast();
+  const router = useRouter();
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [openId, setOpenId] = useState<string | null>(null);
@@ -668,6 +672,47 @@ export default function ProjectHistory({
     }
   }
 
+  function runAgain() {
+    if (!detail?.metadata) return;
+    try {
+      localStorage.setItem(FORM_KEY, JSON.stringify(metadataToForm(detail.metadata)));
+    } catch {
+      // ignore storage errors
+    }
+    router.push("/");
+  }
+
+  async function exportZip() {
+    if (!openId) return;
+    setExporting(true);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(openId)}/export`, {
+        method: "POST",
+      });
+      const data: { success: boolean; zipPath?: string; error?: string } = await res.json();
+      if (data.success) toast(`Exported: ${data.zipPath}`, "success");
+      else toast(data.error ?? "Export failed", "error");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Export failed", "error");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function openFolder() {
+    if (!openId) return;
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(openId)}/open`, {
+        method: "POST",
+      });
+      const data: { success: boolean; error?: string } = await res.json();
+      if (data.success) toast("Opened folder in Explorer", "info");
+      else toast(data.error ?? "Could not open folder", "error");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not open folder", "error");
+    }
+  }
+
   const detailProject = detail?.project;
 
   return (
@@ -787,6 +832,30 @@ export default function ProjectHistory({
 
               {activeTab === "overview" && (
                 <>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={runAgain}
+                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold transition hover:bg-indigo-500"
+                >
+                  Run again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void exportZip()}
+                  disabled={exporting}
+                  className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium transition hover:bg-zinc-700 disabled:opacity-50"
+                >
+                  {exporting ? "Exporting…" : "Export (.zip)"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openFolder()}
+                  className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium transition hover:bg-zinc-700"
+                >
+                  Open folder
+                </button>
+              </div>
               <p className="break-all font-mono text-xs text-emerald-400">{detailProject.fullPath}</p>
 
               {!detailProject.hasMetadata && (

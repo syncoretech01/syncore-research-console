@@ -75,6 +75,28 @@ export function buildOllama(model: string): CommandSpec {
 }
 
 /**
+ * Zip a project folder via PowerShell Compress-Archive (no extra dependency).
+ * `folder` and `zipPath` are server-built from validated, contained paths.
+ */
+export function buildExportZip(folder: string, zipPath: string): CommandSpec {
+  return {
+    command: "powershell",
+    args: [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `Compress-Archive -Path "${folder}\\*" -DestinationPath "${zipPath}" -Force`,
+    ],
+    label: "Export project zip",
+  };
+}
+
+/** Open a folder in Windows Explorer: `explorer.exe "<folder>"`. */
+export function buildOpenFolder(folder: string): CommandSpec {
+  return { command: "explorer.exe", args: [folder], label: "Open folder" };
+}
+
+/**
  * Exa semantic web search via the MCP server.
  * `mcporter call exa.web_search_exa query="<query>" numResults=<limit>`
  */
