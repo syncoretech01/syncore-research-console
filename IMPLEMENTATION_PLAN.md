@@ -41,7 +41,7 @@ Everything else is fully automated. (Phases 3, 9, 13 may ask you to *try things 
 | 3 | App config + Settings page | Feature | ✅ |
 | 4 | Parallel channel execution + live progress (SSE) | Feature | ✅ |
 | 5 | Local LLM analysis via Ollama | Feature | ✅ (Ollama installed; model llama3.1:8b) |
-| 6 | Source Pack signal-to-noise | Enhancement | ☐ |
+| 6 | Source Pack signal-to-noise | Enhancement | ✅ |
 | 7 | Workspace layout + project route + tabs + stepper | UX | ☐ |
 | 8 | UX polish (toasts, persistence, shortcuts, health pill) | UX | ☐ |
 | 9 | Re-run / duplicate + export bundle + open folder | Feature | ☐ |

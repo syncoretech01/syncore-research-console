@@ -22,6 +22,7 @@ const LocalAnalysisSchema = z.object({
   includeClean: z.boolean().default(true),
   includeReports: z.boolean().default(true),
   maxCharsPerFile: z.coerce.number().int().min(1000).max(30000).default(12000),
+  rawMode: z.boolean().default(false),
 });
 
 export async function POST(request: Request, ctx: { params: Promise<{ projectId: string }> }) {
@@ -71,6 +72,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ projectId:
       includeClean: parsed.data.includeClean,
       includeReports: parsed.data.includeReports,
       maxCharsPerFile: parsed.data.maxCharsPerFile,
+      rawMode: parsed.data.rawMode,
     });
     if (!pack) {
       return NextResponse.json({ success: false, error: "Project not found." }, { status: 404 });

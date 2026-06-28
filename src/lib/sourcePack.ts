@@ -11,6 +11,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { getProjectDetail, resolveProjectPath, type FileInfo } from "./projectHistory";
 import { metaString } from "./text";
+import { extractForPack } from "./extractors";
 import { modeLabel, serviceLabel } from "./researchModes";
 import { CHANNEL_LABELS, type Channel } from "./researchCommands";
 
@@ -22,6 +23,8 @@ export interface SourcePackOptions {
   includeClean: boolean;
   includeReports: boolean;
   maxCharsPerFile: number;
+  /** When true, include full raw file contents (debug header + stderr). Default false. */
+  rawMode?: boolean;
 }
 
 export interface SourcePackResult {
@@ -147,7 +150,9 @@ export async function buildSourcePack(
       continue; // unreadable / binary
     }
 
-    let body = content;
+    // Distil to the STDOUT body unless raw mode is requested.
+    let body = options.rawMode ? content : extractForPack(content);
+    if (body.trim() === "") continue; // skip files with no usable content
     if (body.length > options.maxCharsPerFile) {
       body = `${body.slice(0, options.maxCharsPerFile)}\n\n[TRUNCATED AFTER ${options.maxCharsPerFile} CHARACTERS]`;
       truncatedFiles.push(file.relativePath);

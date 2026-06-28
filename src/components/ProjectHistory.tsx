@@ -222,6 +222,7 @@ export default function ProjectHistory() {
   const [spIncludeRaw, setSpIncludeRaw] = useState(true);
   const [spIncludeClean, setSpIncludeClean] = useState(true);
   const [spIncludeReports, setSpIncludeReports] = useState(true);
+  const [spRawMode, setSpRawMode] = useState(false);
   const [spMaxChars, setSpMaxChars] = useState("12000");
   const [spLoading, setSpLoading] = useState(false);
   const [spError, setSpError] = useState<string | null>(null);
@@ -399,6 +400,7 @@ export default function ProjectHistory() {
           includeClean: spIncludeClean,
           includeReports: spIncludeReports,
           maxCharsPerFile: maxChars,
+          rawMode: spRawMode,
         }),
       });
       const data: SourcePackResponse = await res.json();
@@ -427,6 +429,7 @@ export default function ProjectHistory() {
           includeClean: spIncludeClean,
           includeReports: spIncludeReports,
           maxCharsPerFile: maxChars,
+          rawMode: spRawMode,
         }),
       });
       const data: {
@@ -855,6 +858,15 @@ export default function ProjectHistory() {
                       className="h-4 w-4 accent-indigo-500"
                     />
                     Include report files
+                  </label>
+                  <label className="flex items-center gap-2" title="Include full raw output (debug header + stderr) instead of the distilled stdout">
+                    <input
+                      type="checkbox"
+                      checked={spRawMode}
+                      onChange={() => setSpRawMode((v) => !v)}
+                      className="h-4 w-4 accent-indigo-500"
+                    />
+                    Raw mode (full output)
                   </label>
                 </div>
 
