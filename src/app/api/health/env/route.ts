@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { NextResponse } from "next/server";
 import { resolveExecutableInfo } from "@/lib/commandRunner";
-import { resolveYtDlp } from "@/lib/researchCommands";
+import { resolveYtDlp, resolveOllama } from "@/lib/researchCommands";
 import { getConfig, reloadConfig, CONFIG_FILE_PATH } from "@/lib/appConfig";
 
 // child_process / fs require the Node.js runtime; never cache.
@@ -19,8 +19,9 @@ export async function GET() {
   for (const tool of TOOLS) {
     resolved[tool] = resolveExecutableInfo(tool);
   }
-  // yt-dlp uses the explicit venv path when present.
+  // yt-dlp and ollama use their explicit/per-user paths when present.
   resolved["yt-dlp"] = resolveExecutableInfo(resolveYtDlp());
+  resolved["ollama"] = resolveExecutableInfo(resolveOllama());
 
   return NextResponse.json({
     success: true,

@@ -53,6 +53,27 @@ export function resolveYtDlp(): string {
   return existsSync(YT_DLP_EXPLICIT_PATH) ? YT_DLP_EXPLICIT_PATH : "yt-dlp";
 }
 
+const OLLAMA_EXPLICIT_PATH = path.join(
+  process.env.LOCALAPPDATA || "C:\\Users\\Default\\AppData\\Local",
+  "Programs",
+  "Ollama",
+  "ollama.exe",
+);
+
+/** Resolve ollama: the per-user install path if present, else PATH. */
+export function resolveOllama(): string {
+  return existsSync(OLLAMA_EXPLICIT_PATH) ? OLLAMA_EXPLICIT_PATH : "ollama";
+}
+
+/** Local LLM analysis: `ollama run <model> --nowordwrap` with prompt via stdin. */
+export function buildOllama(model: string): CommandSpec {
+  return {
+    command: resolveOllama(),
+    args: ["run", model, "--nowordwrap"],
+    label: "Ollama local analysis",
+  };
+}
+
 /**
  * Exa semantic web search via the MCP server.
  * `mcporter call exa.web_search_exa query="<query>" numResults=<limit>`

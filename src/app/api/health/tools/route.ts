@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { runCommand } from "@/lib/commandRunner";
-import { resolveYtDlp } from "@/lib/researchCommands";
+import { resolveYtDlp, resolveOllama } from "@/lib/researchCommands";
+import { getConfig } from "@/lib/appConfig";
 
 // child_process requires the Node.js runtime; never cache health results.
 export const runtime = "nodejs";
@@ -76,6 +77,15 @@ export async function GET() {
     },
     { name: "node", command: "node", args: ["--version"] },
     { name: "npm", command: "npm", args: ["--version"] },
+    {
+      name: "ollama",
+      command: resolveOllama(),
+      args: ["--version"],
+      noteWhenAvailable: getConfig().ollamaModel
+        ? `Local analysis model: ${getConfig().ollamaModel}`
+        : "Optional — set a model in Settings (e.g. llama3.1:8b) to enable local analysis.",
+      noteWhenMissing: "Optional — install Ollama for local AI analysis (no cloud).",
+    },
   ];
 
   const entries = await Promise.all(

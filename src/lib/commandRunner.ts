@@ -34,6 +34,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Working directory for the child process. */
   cwd?: string;
+  /** If set, written to the child's stdin (then closed). Used for large prompts. */
+  input?: string;
 }
 
 export interface CommandResult {
@@ -285,6 +287,15 @@ export function runCommand(spec: CommandSpec, options: RunOptions = {}): Promise
     }
 
     const child = spawn(file, args, spawnOptions);
+
+    // Feed stdin when provided (e.g. a large prompt for `ollama run`), then close
+    // it so the tool knows input is complete.
+    if (typeof options.input === "string") {
+      child.stdin?.on("error", () => {});
+      child.stdin?.write(options.input);
+      child.stdin?.end();
+    }
+
     const stdout = collect(MAX_OUTPUT_BYTES);
     const stderr = collect(MAX_OUTPUT_BYTES);
     let timedOut = false;

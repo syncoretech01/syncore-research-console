@@ -227,6 +227,15 @@ export default function ProjectHistory() {
   const [spError, setSpError] = useState<string | null>(null);
   const [spResult, setSpResult] = useState<SourcePackResponse | null>(null);
 
+  // Local LLM (Ollama) analysis
+  const [localLoading, setLocalLoading] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [localResult, setLocalResult] = useState<{
+    success: boolean;
+    model?: string;
+    savedPath?: string;
+  } | null>(null);
+
   // Analysis Output Manager
   const [aoType, setAoType] = useState<OutputType>("strategy");
   const [aoTitle, setAoTitle] = useState("");
@@ -296,6 +305,8 @@ export default function ProjectHistory() {
   function resetProjectScopedState() {
     setSpResult(null);
     setSpError(null);
+    setLocalResult(null);
+    setLocalError(null);
     setOutputs([]);
     setOutputsError(null);
     setAoSavedPath(null);
@@ -397,6 +408,44 @@ export default function ProjectHistory() {
       setSpError(e instanceof Error ? e.message : "Failed to generate source pack.");
     } finally {
       setSpLoading(false);
+    }
+  }
+
+  async function generateLocalAnalysis() {
+    if (!openId) return;
+    setLocalLoading(true);
+    setLocalError(null);
+    setLocalResult(null);
+    const maxChars = Math.min(30000, Math.max(1000, Number(spMaxChars) || 12000));
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(openId)}/local-analysis`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          promptType: spPromptType,
+          includeRaw: spIncludeRaw,
+          includeClean: spIncludeClean,
+          includeReports: spIncludeReports,
+          maxCharsPerFile: maxChars,
+        }),
+      });
+      const data: {
+        success: boolean;
+        model?: string;
+        savedPath?: string;
+        error?: string;
+        details?: string[];
+      } = await res.json();
+      if (data.success) {
+        setLocalResult({ success: true, model: data.model, savedPath: data.savedPath });
+        await loadOutputs(openId);
+      } else {
+        setLocalError(data.error ?? data.details?.join(", ") ?? "Local analysis failed.");
+      }
+    } catch (e) {
+      setLocalError(e instanceof Error ? e.message : "Local analysis failed.");
+    } finally {
+      setLocalLoading(false);
     }
   }
 
@@ -809,14 +858,40 @@ export default function ProjectHistory() {
                   </label>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => void generateSourcePack()}
-                  disabled={spLoading}
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold transition hover:bg-emerald-500 disabled:opacity-50"
-                >
-                  {spLoading ? "Generating..." : "Generate Source Pack"}
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void generateSourcePack()}
+                    disabled={spLoading}
+                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold transition hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {spLoading ? "Generating..." : "Generate Source Pack"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void generateLocalAnalysis()}
+                    disabled={localLoading}
+                    title="Run the source pack through your local Ollama model and save it to Analysis Outputs"
+                    className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold transition hover:bg-violet-500 disabled:opacity-50"
+                  >
+                    {localLoading ? "Analyzing locally…" : "Analyze locally (Ollama)"}
+                  </button>
+                </div>
+
+                {localError && (
+                  <p className="rounded-lg bg-red-950/60 px-3 py-2 text-sm text-red-300">{localError}</p>
+                )}
+                {localResult?.success && (
+                  <p className="text-sm text-emerald-400">
+                    Local analysis saved{localResult.model ? ` (${localResult.model})` : ""} — see
+                    Analysis Outputs below.
+                    {localResult.savedPath ? (
+                      <span className="block break-all font-mono text-xs text-zinc-500">
+                        {localResult.savedPath}
+                      </span>
+                    ) : null}
+                  </p>
+                )}
 
                 {spError && (
                   <p className="rounded-lg bg-red-950/60 px-3 py-2 text-sm text-red-300">{spError}</p>
