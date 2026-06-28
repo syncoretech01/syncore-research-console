@@ -181,6 +181,9 @@ export default function ResearchConsole() {
   const [run, setRun] = useState<RunResponse | null>(null);
   const [runLoading, setRunLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  // Live progress while a run streams (Server-Sent Events).
+  const [liveResults, setLiveResults] = useState<StepResult[]>([]);
+  const [liveFolder, setLiveFolder] = useState<string | null>(null);
 
   // Seed result-limit and transcript-language defaults from saved settings (once).
   useEffect(() => {
@@ -365,15 +368,62 @@ export default function ResearchConsole() {
     };
 
     setRunLoading(true);
+    setRun(null);
+    setLiveResults([]);
+    setLiveFolder(null);
     try {
-      const res = await fetch("/api/research/run", {
+      const res = await fetch("/api/research/run/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data: RunResponse = await res.json();
-      setRun(data);
-      if (!data.success) setFormError(data.error ?? "Research run failed.");
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => null);
+        setFormError(data?.error ?? "Research run failed.");
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buffer.indexOf("\n\n")) >= 0) {
+          const raw = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 2);
+          if (!raw.startsWith("data:")) continue;
+          const event = JSON.parse(raw.slice(5).trim()) as {
+            type: string;
+            folder?: string;
+            result?: StepResult;
+            results?: StepResult[];
+            files?: string[];
+            prompts?: RunResponse["prompts"];
+            generatedAnalysisPrompt?: string;
+            error?: string;
+          };
+          if (event.type === "folder") {
+            setLiveFolder(event.folder ?? null);
+          } else if (event.type === "step" && event.result) {
+            const step = event.result;
+            setLiveResults((prev) => [...prev, step]);
+          } else if (event.type === "done") {
+            setRun({
+              success: true,
+              folder: event.folder,
+              results: event.results,
+              files: event.files,
+              prompts: event.prompts,
+              generatedAnalysisPrompt: event.generatedAnalysisPrompt,
+            });
+          } else if (event.type === "error") {
+            setFormError(event.error ?? "Research run failed.");
+          }
+        }
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Research run failed.");
     } finally {
@@ -802,6 +852,35 @@ export default function ResearchConsole() {
             {runLoading ? "Running research..." : "Run Research"}
           </button>
         </div>
+
+        {/* Live progress (streams while the run is in flight) */}
+        {runLoading && (
+          <section className="mb-6 rounded-xl border border-indigo-500/40 bg-zinc-900/40 p-5">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-indigo-400" />
+              <h2 className="text-base font-semibold">Running research…</h2>
+            </div>
+            {liveFolder && (
+              <p className="mt-1 break-all font-mono text-xs text-emerald-400">{liveFolder}</p>
+            )}
+            {liveResults.length > 0 ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {liveResults.map((r) => (
+                  <span
+                    key={r.channel}
+                    className={`rounded-full px-2.5 py-1 text-xs ${
+                      r.success ? "bg-emerald-950 text-emerald-300" : "bg-red-950 text-red-300"
+                    }`}
+                  >
+                    {r.success ? "✓" : "✗"} {r.channel}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-zinc-500">Starting channels…</p>
+            )}
+          </section>
+        )}
 
         {/* Results */}
         {run?.success && (

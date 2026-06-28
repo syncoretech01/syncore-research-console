@@ -39,7 +39,7 @@ Everything else is fully automated. (Phases 3, 9, 13 may ask you to *try things 
 | 1 | Shared foundations (helpers, types, api client) | Refactor | ✅ (apiClient deferred to P2/hooks) |
 | 2 | Split `page.tsx` into components + hooks | Refactor | ✅ (coarse split; finer panels/hooks optional follow-up) |
 | 3 | App config + Settings page | Feature | ✅ |
-| 4 | Parallel channel execution + live progress (SSE) | Feature | ☐ |
+| 4 | Parallel channel execution + live progress (SSE) | Feature | ✅ |
 | 5 | Local LLM analysis via Ollama | Feature | ☐ (manual: install) |
 | 6 | Source Pack signal-to-noise | Enhancement | ☐ |
 | 7 | Workspace layout + project route + tabs + stepper | UX | ☐ |
