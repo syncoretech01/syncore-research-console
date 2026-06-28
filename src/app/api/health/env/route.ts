@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { NextResponse } from "next/server";
 import { resolveExecutableInfo } from "@/lib/commandRunner";
 import { resolveYtDlp } from "@/lib/researchCommands";
+import { getConfig, reloadConfig, CONFIG_FILE_PATH } from "@/lib/appConfig";
 
 // child_process / fs require the Node.js runtime; never cache.
 export const runtime = "nodejs";
@@ -13,6 +14,7 @@ const RESEARCH_ROOT = "C:\\research";
 const TOOLS = ["mcporter", "opencli", "gh", "curl.exe", "node", "npm"];
 
 export async function GET() {
+  reloadConfig(); // reflect the saved config file
   const resolved: Record<string, ReturnType<typeof resolveExecutableInfo>> = {};
   for (const tool of TOOLS) {
     resolved[tool] = resolveExecutableInfo(tool);
@@ -31,6 +33,9 @@ export async function GET() {
       ytDlpExplicitExists: existsSync(YT_DLP_EXPLICIT_PATH),
       researchRoot: RESEARCH_ROOT,
       researchRootExists: existsSync(RESEARCH_ROOT),
+      configFile: CONFIG_FILE_PATH,
+      configExists: existsSync(CONFIG_FILE_PATH),
     },
+    config: getConfig(),
   });
 }

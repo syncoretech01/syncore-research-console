@@ -17,6 +17,7 @@
 import { spawn, execFileSync, type SpawnOptions } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { getConfig } from "./appConfig";
 
 /** A whitelisted command produced by backend builders only. */
 export interface CommandSpec {
@@ -136,6 +137,13 @@ function scanPath(command: string): ResolvedExecutable | null {
  * Successful resolutions are cached for the life of the process.
  */
 function resolveExecutable(command: string): ResolvedExecutable | null {
+  // A configured explicit path for this tool wins (not cached, so Settings
+  // changes take effect without a restart).
+  const override = getConfig().toolOverrides[command];
+  if (override && existsSync(override)) {
+    return { file: override, isBatch: isBatchFile(override) };
+  }
+
   const cached = resolveCache.get(command);
   if (cached) return cached;
 

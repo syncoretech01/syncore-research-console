@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   RESEARCH_MODES,
   SERVICE_FOCUS,
@@ -18,6 +18,7 @@ import {
 import { inputClass, labelClass } from "@/components/ui";
 import CopyablePrompt from "@/components/CopyablePrompt";
 import ProjectHistory from "@/components/ProjectHistory";
+import SettingsPanel from "@/components/SettingsPanel";
 
 type CardId = "exa" | "reddit" | "twitter" | "youtube" | "github" | "webpage";
 
@@ -180,6 +181,24 @@ export default function ResearchConsole() {
   const [run, setRun] = useState<RunResponse | null>(null);
   const [runLoading, setRunLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Seed result-limit and transcript-language defaults from saved settings (once).
+  useEffect(() => {
+    const seed = async () => {
+      try {
+        const res = await fetch("/api/settings");
+        const data: { config?: { defaultLimit: number; defaultSubLangs: string } } =
+          await res.json();
+        if (data?.config) {
+          setLimit(String(data.config.defaultLimit));
+          setYoutubeLanguage(data.config.defaultSubLangs);
+        }
+      } catch {
+        // ignore — keep the built-in defaults
+      }
+    };
+    void seed();
+  }, []);
 
   function toggleCard(id: CardId) {
     setSelected((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -427,6 +446,8 @@ export default function ResearchConsole() {
             </div>
           )}
         </section>
+
+        <SettingsPanel />
 
         {/* Research setup */}
         <section className="mb-6 rounded-xl border border-zinc-800 bg-zinc-900/40 p-5">

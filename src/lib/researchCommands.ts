@@ -9,6 +9,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { CommandSpec } from "./commandRunner";
+import { getConfig } from "./appConfig";
 
 /** All supported research channels. */
 export const CHANNELS = [
@@ -42,8 +43,13 @@ export function isChannel(value: string): value is Channel {
 
 const YT_DLP_EXPLICIT_PATH = "C:\\ar\\venv\\Scripts\\yt-dlp.exe";
 
-/** Use the explicit yt-dlp path when present, otherwise fall back to PATH. */
+/**
+ * Resolve yt-dlp: a configured `ytDlpPath` wins, then the known venv path, then
+ * the bare `yt-dlp` from PATH.
+ */
 export function resolveYtDlp(): string {
+  const configured = getConfig().ytDlpPath;
+  if (configured && existsSync(configured)) return configured;
   return existsSync(YT_DLP_EXPLICIT_PATH) ? YT_DLP_EXPLICIT_PATH : "yt-dlp";
 }
 
@@ -128,14 +134,15 @@ export function buildGithubIssues(githubRepo: string): CommandSpec {
 }
 
 /**
- * Webpage reader via Jina Reader proxy:
- * `curl.exe -L "https://r.jina.ai/<url>"`
+ * Webpage reader via the Jina Reader proxy (base configurable in Settings):
+ * `curl.exe -L "<jinaBase><url>"`
  * The user URL keeps its own scheme, e.g. `https://r.jina.ai/https://example.com`.
  */
 export function buildWebpage(url: string): CommandSpec {
+  const base = getConfig().jinaBase; // normalised to end with "/"
   return {
     command: "curl.exe",
-    args: ["-L", `https://r.jina.ai/${url}`],
+    args: ["-L", `${base}${url}`],
     label: "Webpage reader",
   };
 }
