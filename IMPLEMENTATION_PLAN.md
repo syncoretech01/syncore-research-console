@@ -45,11 +45,13 @@ Everything else is fully automated. (Phases 3, 9, 13 may ask you to *try things 
 | 7 | Workspace layout + project route + tabs + stepper | UX | ✅ (sidebar shell + routes: `/`, `/projects`, `/projects/[id]` tabs+stepper, `/settings`, `/diagnostics`) |
 | 8 | UX polish (toasts, persistence, shortcuts, health pill) | UX | ✅ |
 | 9 | Re-run / duplicate + export bundle + open folder | Feature | ✅ |
-| 10 | Cross-project search & tags | Feature | ☐ |
-| 11 | Prospect mode | Feature | ☐ |
-| 12 | More channels (HN, Product Hunt, news) | Feature | ☐ |
-| 13 | Compare view | Feature | ☐ |
-| 14 | Tests + architecture docs | Quality | ☐ (manual: approve dep) |
+| 10 | Cross-project search & tags | Feature | ✅ (search + tag editor on project, tag chips/filter on Projects list) |
+| 11 | Prospect mode | Feature | ✅ (`/prospect`: domain → run + auto source pack) |
+| 12 | More channels (HN, Product Hunt, news) | Feature | ✅ (Hacker News + Google News via curl; Product Hunt/GBP skipped — no keyless path) |
+| 13 | Compare view | Feature | ✅ (`/compare`: pick 2 projects, side-by-side metadata + report, copy combined) |
+| 14 | Tests + architecture docs | Quality | ✅ (vitest: 47 tests across 8 files; docs/ARCHITECTURE.md) |
+| 15 | Autopilot brief (run → source pack → local AI → final report) | Feature | ✅ (`Run Autopilot ✨` on New Research; `/api/research/autopilot` SSE) |
+| 16 | Batch prospect mode | Feature | ✅ (`/prospect` Batch tab; `/api/prospect/batch` SSE, optional autopilot/domain) |
 
 ---
 
@@ -351,6 +353,46 @@ npm i -D vitest
 **Validation:** `npm test` green; lint + tsc.
 
 **Acceptance:** Core pure functions covered by tests; architecture written down.
+
+---
+
+## Phase 15 — Autopilot brief (post-plan feature)
+
+**Goal:** One click from research inputs to a finished brief — no manual paste.
+
+**Create**
+- `src/lib/localAnalysis.ts` — `generateLocalAnalysis` extracted from the
+  local-analysis route (source pack → Ollama → save), now shared.
+- `src/lib/autopilot.ts` — `runAutopilot(input)` chains
+  `runResearchProject` → `generateLocalAnalysis` → `buildFinalReport`. Degrades
+  gracefully (warns) if the local model is unavailable.
+- `src/app/api/research/autopilot/route.ts` — SSE stream (stage + channel events).
+- `src/lib/sse.ts` — shared client SSE reader.
+
+**Change**
+- `ResearchConsole` → `buildRunPayload()` shared by Run + Autopilot; `Run
+  Autopilot ✨` button, live stages, and a final-report result panel.
+
+**Acceptance:** One click produces research + source pack + local analysis +
+final report. ✅ (smoke: llama3.1:8b, final report generated)
+
+---
+
+## Phase 16 — Batch prospect mode (post-plan feature)
+
+**Goal:** Many prospect domains → a brief each, queued.
+
+**Create**
+- `src/app/api/prospect/batch/route.ts` — SSE, one domain at a time (≤25); each
+  runs the prospect brief, or the full autopilot when `autopilot: true`. A failed
+  domain is skipped, not fatal.
+
+**Change**
+- `ProspectMode` → Single / Batch toggle; batch textarea + per-domain progress
+  list with project links; optional "Auto-analyze (Ollama)" per domain.
+
+**Acceptance:** A domain list in → a project per valid domain out; failures
+isolated. ✅ (smoke: 1 valid + 1 invalid → 1/2 succeeded)
 
 ---
 

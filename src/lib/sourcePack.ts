@@ -25,6 +25,8 @@ export interface SourcePackOptions {
   maxCharsPerFile: number;
   /** When true, include full raw file contents (debug header + stderr). Default false. */
   rawMode?: boolean;
+  /** Override the instruction block (e.g. a Syncore report template). */
+  customInstructions?: string;
 }
 
 export interface SourcePackResult {
@@ -185,7 +187,9 @@ export async function buildSourcePack(
     `- Project folder: ${project.fullPath}`,
   ].join("\n");
 
-  const analyze = `## How to Analyze This\n\n${PROMPT_INSTRUCTIONS[options.promptType]}`;
+  const analyze = `## How to Analyze This\n\n${
+    options.customInstructions?.trim() || PROMPT_INSTRUCTIONS[options.promptType]
+  }`;
 
   const filesSection = `## Files Included\n\n${
     filesIncluded.length

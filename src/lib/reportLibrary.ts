@@ -147,12 +147,30 @@ export async function getReport(projectId: string, reportId: string): Promise<Re
 
 function inline(text: string): string {
   let s = escapeHtml(text);
+  // [label](url) -> link (label/url already escaped, so this is injection-safe).
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>');
   s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   return s;
 }
 
-function markdownToHtml(markdown: string): string {
+/** Split a GFM table row into trimmed cells (drops the outer pipes). */
+function tableCells(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|")) s = s.slice(0, -1);
+  return s.split("|").map((c) => c.trim());
+}
+
+/** True for a GFM header separator row like `| --- | :--: |`. */
+function isTableSeparator(line: string): boolean {
+  if (!line.includes("|") || !line.includes("-")) return false;
+  const cells = tableCells(line);
+  return cells.length > 0 && cells.every((c) => /^:?-{1,}:?$/.test(c));
+}
+
+/** Convert a small markdown subset to safe HTML (headings, lists, tables, links, code). Exported for tests. */
+export function markdownToHtml(markdown: string): string {
   const lines = markdown.split(/\r?\n/);
   const html: string[] = [];
   let inCode = false;
@@ -166,7 +184,8 @@ function markdownToHtml(markdown: string): string {
     }
   };
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (/^\s*(`{3,}|~{3,})/.test(line)) {
       if (!inCode) {
         closeList();
@@ -186,6 +205,25 @@ function markdownToHtml(markdown: string): string {
     const trimmed = line.trim();
     if (trimmed === "") {
       closeList();
+      continue;
+    }
+
+    // GFM table: a pipe row immediately followed by a separator row.
+    if (trimmed.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      closeList();
+      const header = tableCells(trimmed);
+      i += 2; // consume the header + separator
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(tableCells(lines[i]));
+        i++;
+      }
+      i--; // the for-loop will re-increment
+      const thead = `<thead><tr>${header.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead>`;
+      const tbody = `<tbody>${rows
+        .map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`)
+        .join("")}</tbody>`;
+      html.push(`<table>${thead}${tbody}</table>`);
       continue;
     }
 

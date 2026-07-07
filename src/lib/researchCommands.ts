@@ -15,14 +15,31 @@ import { getConfig } from "./appConfig";
 export const CHANNELS = [
   "exa",
   "reddit",
+  "reddit_read",
+  "reddit_subreddit",
   "twitter",
+  "twitter_user",
+  "twitter_thread",
+  "linkedin_people",
+  "linkedin_posts",
+  "instagram_search",
+  "instagram_user",
+  "facebook_search",
+  "hackernews",
+  "news",
+  "rss",
   "github_repos",
   "github_code",
   "webpage",
   "youtube",
+  "youtube_search",
 ] as const;
 
 export type Channel = (typeof CHANNELS)[number];
+
+/** Recency / timeframe filter (applies to channels whose tools support a date filter). */
+export const RECENCY_VALUES = ["any", "24h", "week", "month", "year"] as const;
+export type Recency = (typeof RECENCY_VALUES)[number];
 
 /** Human-friendly labels (single source lives in `labels.ts`). */
 export { CHANNEL_LABELS } from "./labels";
@@ -32,8 +49,14 @@ export const QUERY_CHANNELS: Channel[] = [
   "exa",
   "reddit",
   "twitter",
+  "linkedin_people",
+  "instagram_search",
+  "facebook_search",
+  "hackernews",
+  "news",
   "github_repos",
   "github_code",
+  "youtube_search",
 ];
 
 /** Type guard for an untrusted channel id. */
@@ -71,6 +94,31 @@ export function buildOllama(model: string): CommandSpec {
     command: resolveOllama(),
     args: ["run", model, "--nowordwrap"],
     label: "Ollama local analysis",
+  };
+}
+
+/**
+ * Send a message to Telegram via the Bot API using curl (no new binary, no SDK):
+ * `curl.exe -sS -X POST https://api.telegram.org/bot<token>/sendMessage
+ *   --data-urlencode chat_id=<id> --data-urlencode text=<text>`
+ * The token/id/text are discrete args (spawned shell:false), so nothing is shell
+ * interpreted. Telegram caps a message at 4096 chars, so long text is truncated.
+ */
+export function buildTelegramSend(token: string, chatId: string, text: string): CommandSpec {
+  const body = text.length > 4000 ? `${text.slice(0, 3990)}\n…[truncated]` : text;
+  return {
+    command: "curl.exe",
+    args: [
+      "-sS",
+      "-X",
+      "POST",
+      `https://api.telegram.org/bot${token}/sendMessage`,
+      "--data-urlencode",
+      `chat_id=${chatId}`,
+      "--data-urlencode",
+      `text=${body}`,
+    ],
+    label: "Telegram send",
   };
 }
 
@@ -131,12 +179,138 @@ export function buildReddit(query: string): CommandSpec {
   };
 }
 
+/**
+ * Reddit thread read via OpenCLI — the post plus its top comments (where the
+ * real pain points / buyer language live): `opencli reddit read <id|url>
+ * --limit <n> -f yaml`. Accepts a post id or full URL.
+ */
+export function buildRedditRead(postIdOrUrl: string, limit: number): CommandSpec {
+  return {
+    command: "opencli",
+    args: ["reddit", "read", postIdOrUrl, "--limit", String(limit), "-f", "yaml"],
+    label: "Reddit thread read",
+  };
+}
+
+/**
+ * Reddit subreddit browse via OpenCLI — the hot posts in a specific subreddit:
+ * `opencli reddit subreddit <name> --limit <n> -f yaml`. `name` has no `r/`
+ * prefix.
+ */
+export function buildRedditSubreddit(
+  name: string,
+  limit: number,
+  recency: Recency = "any",
+): CommandSpec {
+  const clean = name.replace(/^\/?r\//i, "").trim();
+  // A time window only applies to the "top" sort, so switch sort when one is set.
+  const time: Record<Recency, string> = { any: "", "24h": "day", week: "week", month: "month", year: "year" };
+  const args = ["reddit", "subreddit", clean, "--limit", String(limit)];
+  if (time[recency]) args.push("--sort", "top", "--time", time[recency]);
+  args.push("-f", "yaml");
+  return { command: "opencli", args, label: "Reddit subreddit" };
+}
+
 /** Twitter/X search via OpenCLI: `opencli twitter search "<query>" -f yaml` */
 export function buildTwitter(query: string): CommandSpec {
   return {
     command: "opencli",
     args: ["twitter", "search", query, "-f", "yaml"],
     label: "Twitter/X search",
+  };
+}
+
+/**
+ * Twitter/X user timeline via OpenCLI — a specific handle's recent tweets:
+ * `opencli twitter tweets <username> --limit <n> -f yaml`. `username` may include
+ * a leading `@`.
+ */
+export function buildTwitterUser(username: string, limit: number): CommandSpec {
+  const handle = username.replace(/^@/, "").trim();
+  return {
+    command: "opencli",
+    args: ["twitter", "tweets", handle, "--limit", String(limit), "-f", "yaml"],
+    label: "Twitter/X user tweets",
+  };
+}
+
+/**
+ * Twitter/X thread read via OpenCLI — a full thread by tweet id or status URL:
+ * `opencli twitter thread <id|url> --limit <n> -f yaml`.
+ */
+export function buildTwitterThread(tweetIdOrUrl: string, limit: number): CommandSpec {
+  return {
+    command: "opencli",
+    args: ["twitter", "thread", tweetIdOrUrl, "--limit", String(limit), "-f", "yaml"],
+    label: "Twitter/X thread",
+  };
+}
+
+/**
+ * LinkedIn people search via OpenCLI (browser-driven, uses your logged-in
+ * session): `opencli linkedin people-search "<keywords>" --limit <n> -f yaml`.
+ * Returns decision-makers / profiles matching the keywords — used for ICP /
+ * prospecting research.
+ */
+export function buildLinkedInPeople(query: string, limit: number): CommandSpec {
+  return {
+    command: "opencli",
+    args: ["linkedin", "people-search", query, "--limit", String(limit), "-f", "yaml"],
+    label: "LinkedIn people search",
+  };
+}
+
+/**
+ * LinkedIn profile posts via OpenCLI (browser-driven, uses your logged-in
+ * session): `opencli linkedin posts --profile-url "<url>" --limit <n> -f yaml`.
+ * Exports a specific profile's recent posts + engagement — used for competitor /
+ * operator content and hook mining. Takes a `/in/<handle>/` profile URL.
+ */
+export function buildLinkedInPosts(profileUrl: string, limit: number): CommandSpec {
+  return {
+    command: "opencli",
+    args: ["linkedin", "posts", "--profile-url", profileUrl, "--limit", String(limit), "-f", "yaml"],
+    label: "LinkedIn posts",
+  };
+}
+
+/**
+ * Instagram search via OpenCLI (browser-driven, logged-in session):
+ * `opencli instagram search "<query>" --limit <n> -f yaml`. Finds users /
+ * hashtags — used for local-business and creative research.
+ */
+export function buildInstagramSearch(query: string, limit: number): CommandSpec {
+  return {
+    command: "opencli",
+    args: ["instagram", "search", query, "--limit", String(limit), "-f", "yaml"],
+    label: "Instagram search",
+  };
+}
+
+/**
+ * Instagram user's recent posts via OpenCLI:
+ * `opencli instagram user <username> --limit <n> -f yaml`. `username` may include
+ * a leading `@`. Used to mine a competitor/prospect's content and creative.
+ */
+export function buildInstagramUser(username: string, limit: number): CommandSpec {
+  const handle = username.replace(/^@/, "").trim();
+  return {
+    command: "opencli",
+    args: ["instagram", "user", handle, "--limit", String(limit), "-f", "yaml"],
+    label: "Instagram user posts",
+  };
+}
+
+/**
+ * Facebook search via OpenCLI (browser-driven, logged-in session):
+ * `opencli facebook search "<query>" --limit <n> -f yaml`. Used for local
+ * business / page discovery.
+ */
+export function buildFacebookSearch(query: string, limit: number): CommandSpec {
+  return {
+    command: "opencli",
+    args: ["facebook", "search", query, "--limit", String(limit), "-f", "yaml"],
+    label: "Facebook search",
   };
 }
 
@@ -188,6 +362,73 @@ export function buildWebpage(url: string): CommandSpec {
     args: ["-L", `${base}${url}`],
     label: "Webpage reader",
   };
+}
+
+/**
+ * Hacker News search via the public Algolia API (no key required):
+ * `curl.exe -sL "https://hn.algolia.com/api/v1/search?query=<q>&tags=story&hitsPerPage=<limit>&..."`
+ * The whole URL is one literal arg (spawned with shell:false), so the query is
+ * URL-encoded and the `&` separators are never shell-interpreted.
+ */
+export function buildHackerNews(query: string, limit: number): CommandSpec {
+  const params = new URLSearchParams({
+    query,
+    tags: "story",
+    hitsPerPage: String(limit),
+    attributesToRetrieve: "title,url,points,num_comments,author,created_at,objectID",
+  });
+  return {
+    command: "curl.exe",
+    args: ["-sL", `https://hn.algolia.com/api/v1/search?${params.toString()}`],
+    label: "Hacker News search",
+  };
+}
+
+/**
+ * News search via the Google News RSS feed (no key required):
+ * `curl.exe -sL "https://news.google.com/rss/search?q=<q>&hl=en-US&gl=US&ceid=US:en"`
+ */
+export function buildNews(query: string, recency: Recency = "any"): CommandSpec {
+  // Google News honors the `when:Xd` operator inside the query.
+  const when: Record<Recency, string> = { any: "", "24h": "1d", week: "7d", month: "30d", year: "365d" };
+  const q = when[recency] ? `${query} when:${when[recency]}` : query;
+  const params = new URLSearchParams({
+    q,
+    hl: "en-US",
+    gl: "US",
+    ceid: "US:en",
+  });
+  return {
+    command: "curl.exe",
+    args: ["-sL", `https://news.google.com/rss/search?${params.toString()}`],
+    label: "News search",
+  };
+}
+
+/**
+ * Generic RSS/Atom feed read via curl (no key). Works for any feed URL — the
+ * whole URL is one literal arg (spawned shell:false), so query strings are safe.
+ * Generalizes the News channel for watchlists (competitor blogs, brand mentions).
+ */
+export function buildRss(feedUrl: string): CommandSpec {
+  return {
+    command: "curl.exe",
+    args: ["-sL", feedUrl],
+    label: "RSS feed",
+  };
+}
+
+/**
+ * YouTube video search via OpenCLI (browser-driven) — discover relevant videos
+ * by query instead of hand-picking URLs: `opencli youtube search "<query>"
+ * --limit <n> -f yaml`. (Transcript extraction still uses yt-dlp per URL.)
+ */
+export function buildYoutubeSearch(query: string, limit: number, recency: Recency = "any"): CommandSpec {
+  const upload: Record<Recency, string> = { any: "", "24h": "today", week: "week", month: "month", year: "year" };
+  const args = ["youtube", "search", query, "--limit", String(limit)];
+  if (upload[recency]) args.push("--upload", upload[recency]);
+  args.push("-f", "yaml");
+  return { command: "opencli", args, label: "YouTube search" };
 }
 
 /** Default transcript languages. */

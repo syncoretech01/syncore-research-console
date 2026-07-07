@@ -14,6 +14,7 @@ const SourcePackSchema = z.object({
   includeReports: z.boolean().default(true),
   maxCharsPerFile: z.coerce.number().int().min(1000).max(30000).default(12000),
   rawMode: z.boolean().default(false),
+  customInstructions: z.string().max(20000).optional(),
 });
 
 export async function POST(

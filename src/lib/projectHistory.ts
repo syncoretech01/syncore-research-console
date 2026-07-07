@@ -6,8 +6,8 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { RESEARCH_ROOT } from "./fileUtils";
-import { isValidSegment, resolveProjectPath } from "./pathSafety";
+import { RESEARCH_ROOT, writeJsonFile } from "./fileUtils";
+import { isValidSegment, resolveProjectPath, isInside } from "./pathSafety";
 import { metaString, metaStringArray } from "./text";
 
 /** Subfolders we summarise/list for each project. */
@@ -32,6 +32,7 @@ export interface ProjectSummary {
   icp: string;
   serviceFocus: string[];
   channels: string[];
+  tags: string[];
   filesCount: number;
   hasMetadata: boolean;
 }
@@ -165,6 +166,7 @@ async function summarizeProject(
     icp: metaString(meta, "icp"),
     serviceFocus: metaStringArray(meta, "serviceFocus"),
     channels: metaStringArray(meta, "channels"),
+    tags: metaStringArray(meta, "tags"),
     filesCount: counts,
     hasMetadata: meta !== null,
   };
@@ -229,4 +231,59 @@ export async function getProjectDetail(id: string): Promise<ProjectDetail | null
     reportFiles,
     prompts,
   };
+}
+
+/** Set a project's tags (dedup/trim/cap) in its metadata.json. Returns the saved tags. */
+export async function updateProjectTags(
+  projectId: string,
+  tags: string[],
+): Promise<string[] | null> {
+  const projectRoot = resolveProjectPath(projectId);
+  if (!projectRoot) return null;
+  try {
+    const stat = await fs.stat(projectRoot);
+    if (!stat.isDirectory()) return null;
+  } catch {
+    return null;
+  }
+
+  const meta = (await readMetadata(projectRoot)) ?? {};
+  const cleaned = Array.from(
+    new Set(tags.map((t) => t.trim()).filter(Boolean).map((t) => t.slice(0, 40))),
+  ).slice(0, 30);
+  meta.tags = cleaned;
+  await writeJsonFile(path.join(projectRoot, "metadata.json"), meta);
+  return cleaned;
+}
+
+/**
+ * Permanently delete a project folder. This is the ONE destructive operation in
+ * the app, so it is guarded hard:
+ *   - `resolveProjectPath` already rejects traversal, separators, drive markers,
+ *     and dot-folders (so the `.syncore` config dir can never be a target);
+ *   - we additionally require the resolved path to be strictly *inside*
+ *     RESEARCH_ROOT and never equal to RESEARCH_ROOT itself;
+ *   - the target must exist and be a directory.
+ * Returns true if deleted, false if not found / invalid.
+ */
+export async function deleteProject(projectId: string): Promise<boolean> {
+  const root = resolveProjectPath(projectId);
+  if (!root) return false;
+
+  const researchRoot = path.resolve(RESEARCH_ROOT);
+  const target = path.resolve(root);
+  // Belt-and-suspenders: must be a child of RESEARCH_ROOT, never the root.
+  if (!isInside(researchRoot, target) || target.toLowerCase() === researchRoot.toLowerCase()) {
+    return false;
+  }
+
+  try {
+    const stat = await fs.stat(target);
+    if (!stat.isDirectory()) return false;
+  } catch {
+    return false; // does not exist
+  }
+
+  await fs.rm(target, { recursive: true, force: true });
+  return true;
 }

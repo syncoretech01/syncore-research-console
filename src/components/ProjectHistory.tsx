@@ -10,6 +10,7 @@ import WorkflowStepper from "@/components/WorkflowStepper";
 import { useToast } from "@/components/Toaster";
 import { useRouter } from "next/navigation";
 import { FORM_KEY, metadataToForm } from "@/lib/researchForm";
+import { REPORT_TEMPLATES, reportTemplate } from "@/lib/reportTemplates";
 
 // ---- Project History ----
 
@@ -22,11 +23,21 @@ const WORKSPACE_TABS: { id: WorkspaceTab; label: string }[] = [
   { id: "reports", label: "Reports" },
 ];
 
-const STEP_FOR_TAB: Record<WorkspaceTab, number> = {
+// Four workflow stages mapping 1:1 to the tabs (Analysis covers AI analysis +
+// final report; export is an action inside Reports, not a separate stage).
+const WORKFLOW_STAGES: { label: string; tab: WorkspaceTab }[] = [
+  { label: "Research", tab: "overview" },
+  { label: "Source Pack", tab: "sourcepack" },
+  { label: "Analysis", tab: "analysis" },
+  { label: "Report", tab: "reports" },
+];
+
+// Which stage to highlight as "current" for the active tab.
+const CURRENT_STAGE_FOR_TAB: Record<WorkspaceTab, number> = {
   overview: 0,
   sourcepack: 1,
-  analysis: 3,
-  reports: 4,
+  analysis: 2,
+  reports: 3,
 };
 
 interface ProjectSummary {
@@ -41,6 +52,7 @@ interface ProjectSummary {
   icp: string;
   serviceFocus: string[];
   channels: string[];
+  tags: string[];
   filesCount: number;
   hasMetadata: boolean;
 }
@@ -62,6 +74,28 @@ interface ProjectPrompts {
 interface ProjectsResponse {
   success: boolean;
   projects?: ProjectSummary[];
+  error?: string;
+}
+
+interface TagsResponse {
+  success: boolean;
+  tags?: string[];
+  error?: string;
+}
+
+interface QualityCheck {
+  id: string;
+  label: string;
+  status: "ok" | "warn" | "missing";
+  detail: string;
+}
+interface ResearchQuality {
+  checks: QualityCheck[];
+  gaps: string[];
+}
+interface QualityResponse {
+  success: boolean;
+  quality?: ResearchQuality;
   error?: string;
 }
 
@@ -241,15 +275,31 @@ export default function ProjectHistory({
   const toast = useToast();
   const router = useRouter();
   const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const [deleteText, setDeleteText] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  // Tag filter for the Projects list.
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ProjectDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
+  // Tag editor for the currently open project.
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagInput, setTagInput] = useState("");
+  const [tagSaving, setTagSaving] = useState(false);
+
+  // Research quality (transparent coverage check, no score).
+  const [quality, setQuality] = useState<ResearchQuality | null>(null);
+  const [qualityLoading, setQualityLoading] = useState(false);
+
   // AI Source Pack controls + result (for the currently open project).
   const [spPromptType, setSpPromptType] = useState<PromptType>("strategy");
+  const [spTemplate, setSpTemplate] = useState("");
   const [spIncludeRaw, setSpIncludeRaw] = useState(true);
   const [spIncludeClean, setSpIncludeClean] = useState(true);
   const [spIncludeReports, setSpIncludeReports] = useState(true);
@@ -292,6 +342,7 @@ export default function ProjectHistory({
 
   // Report Library
   const [rlReports, setRlReports] = useState<ReportMeta[]>([]);
+  const [rlShowPrompts, setRlShowPrompts] = useState(false);
   const [rlLoading, setRlLoading] = useState(false);
   const [rlError, setRlError] = useState<string | null>(null);
   const [rlViewId, setRlViewId] = useState<string | null>(null);
@@ -336,6 +387,8 @@ export default function ProjectHistory({
   }, [load, mode]);
 
   function resetProjectScopedState() {
+    setTags([]);
+    setTagInput("");
     setSpResult(null);
     setSpError(null);
     setLocalResult(null);
@@ -360,6 +413,20 @@ export default function ProjectHistory({
     setRlViewMeta(null);
     setPrResult(null);
     setPrError(null);
+    setQuality(null);
+  }
+
+  async function loadQuality(id: string) {
+    setQualityLoading(true);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(id)}/quality`);
+      const data: QualityResponse = await res.json();
+      setQuality(data.success ? data.quality ?? null : null);
+    } catch {
+      setQuality(null);
+    } finally {
+      setQualityLoading(false);
+    }
   }
 
   async function loadReports(id: string) {
@@ -398,8 +465,10 @@ export default function ProjectHistory({
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
       const data: ProjectDetailResponse = await res.json();
-      if (data.success) setDetail(data);
-      else setDetailError(data.error ?? "Failed to open project.");
+      if (data.success) {
+        setDetail(data);
+        setTags(data.project?.tags ?? []);
+      } else setDetailError(data.error ?? "Failed to open project.");
     } catch (e) {
       setDetailError(e instanceof Error ? e.message : "Failed to open project.");
     } finally {
@@ -407,16 +476,60 @@ export default function ProjectHistory({
     }
     void loadOutputs(id);
     void loadReports(id);
+    void loadQuality(id);
   }
 
-  // In single-project mode, open the given project once on mount / id change.
+  // In single-project mode, open the given project once on mount / id change,
+  // and honor a `?tab=` deep link (e.g. the New Research "Build Source Pack" CTA).
   useEffect(() => {
     if (mode === "single" && projectId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+      const t = new URLSearchParams(window.location.search).get("tab");
+      if (t && WORKSPACE_TABS.some((w) => w.id === t)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setActiveTab(t as WorkspaceTab);
+      }
       void openProject(projectId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, projectId]);
+
+  async function saveTags(next: string[]) {
+    if (!openId) return;
+    setTagSaving(true);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(openId)}/tags`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tags: next }),
+      });
+      const data: TagsResponse = await res.json();
+      if (data.success) {
+        const saved = data.tags ?? next;
+        setTags(saved);
+        // Keep the list in sync so chips/filters reflect the change without a reload.
+        setProjects((prev) => prev.map((p) => (p.id === openId ? { ...p, tags: saved } : p)));
+        toast("Tags updated", "success");
+      } else {
+        toast(data.error ?? "Failed to update tags", "error");
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed to update tags", "error");
+    } finally {
+      setTagSaving(false);
+    }
+  }
+
+  function addTag() {
+    const t = tagInput.trim();
+    if (!t) return;
+    setTagInput("");
+    if (tags.includes(t)) return;
+    void saveTags([...tags, t]);
+  }
+
+  function removeTag(t: string) {
+    void saveTags(tags.filter((x) => x !== t));
+  }
 
   async function generateSourcePack() {
     if (!openId) return;
@@ -424,6 +537,7 @@ export default function ProjectHistory({
     setSpError(null);
     setSpResult(null);
     const maxChars = Math.min(30000, Math.max(1000, Number(spMaxChars) || 12000));
+    const tmpl = spTemplate ? reportTemplate(spTemplate) : undefined;
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(openId)}/source-pack`, {
         method: "POST",
@@ -435,6 +549,7 @@ export default function ProjectHistory({
           includeReports: spIncludeReports,
           maxCharsPerFile: maxChars,
           rawMode: spRawMode,
+          customInstructions: tmpl?.instructions,
         }),
       });
       const data: SourcePackResponse = await res.json();
@@ -679,7 +794,7 @@ export default function ProjectHistory({
     } catch {
       // ignore storage errors
     }
-    router.push("/");
+    router.push("/research");
   }
 
   async function exportZip() {
@@ -713,7 +828,43 @@ export default function ProjectHistory({
     }
   }
 
+  async function handleDelete() {
+    if (!openId || deleteText !== "DELETE") return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(openId)}`, { method: "DELETE" });
+      const data: { success: boolean; error?: string } = await res.json();
+      if (data.success) {
+        toast("Project deleted", "success");
+        router.push("/projects");
+      } else {
+        toast(data.error ?? "Delete failed", "error");
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Delete failed", "error");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   const detailProject = detail?.project;
+
+  // Workflow progress for the open project (drives the state-aware stepper + nudge).
+  const reportNames = (detail?.reportFiles ?? []).map((f) => f.name.toLowerCase());
+  const workflowSteps = [
+    { label: "Research", done: Boolean(detail) },
+    { label: "Source Pack", done: reportNames.some((n) => n.startsWith("ai-source-pack-")) },
+    { label: "Analysis", done: outputs.length > 0 },
+    { label: "Report", done: reportNames.some((n) => n.startsWith("final-report-")) },
+  ];
+  const nextStepIndex = workflowSteps.findIndex((s) => !s.done);
+
+  // Report Library shows deliverables by default; generated prompts are opt-in.
+  const visibleReports = rlReports.filter((r) => rlShowPrompts || r.type !== "prompt");
+
+  // Tag filtering for the Projects list.
+  const allTags = Array.from(new Set(projects.flatMap((p) => p.tags))).sort();
+  const visibleProjects = tagFilter ? projects.filter((p) => p.tags.includes(tagFilter)) : projects;
 
   return (
     <section className={mode === "single" ? "space-y-6" : "space-y-4"}>
@@ -741,14 +892,71 @@ export default function ProjectHistory({
       )}
 
       {loaded && !loading && !error && projects.length === 0 && (
+        <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5 text-sm text-zinc-400">
+          <p>No research projects yet. Start one:</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link
+              href="/research"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-500"
+            >
+              New Research →
+            </Link>
+            <Link
+              href="/prospect"
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm font-medium transition hover:bg-zinc-700"
+            >
+              Try Prospect mode
+            </Link>
+            <Link
+              href="/guide"
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm font-medium transition hover:bg-zinc-700"
+            >
+              Read the guide
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {allTags.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-zinc-500">Filter by tag:</span>
+          <button
+            type="button"
+            onClick={() => setTagFilter(null)}
+            className={`rounded-full px-2.5 py-1 text-xs transition ${
+              tagFilter === null
+                ? "bg-indigo-600 text-white"
+                : "border border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+            }`}
+          >
+            All
+          </button>
+          {allTags.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTagFilter((cur) => (cur === t ? null : t))}
+              className={`rounded-full px-2.5 py-1 text-xs transition ${
+                tagFilter === t
+                  ? "bg-indigo-600 text-white"
+                  : "border border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+              }`}
+            >
+              #{t}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {projects.length > 0 && visibleProjects.length === 0 && (
         <p className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5 text-sm text-zinc-400">
-          No research projects found yet. Run your first research project to see it here.
+          No projects tagged <span className="font-mono">#{tagFilter}</span>.
         </p>
       )}
 
-      {projects.length > 0 && (
+      {visibleProjects.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2">
-          {projects.map((p) => (
+          {visibleProjects.map((p) => (
             <div
               key={p.id}
               className="flex flex-col rounded-xl border border-zinc-800 bg-zinc-900/40 p-4"
@@ -768,6 +976,18 @@ export default function ProjectHistory({
                 <p className="mt-1 text-xs text-zinc-500">
                   {p.channels.map(channelLabel).join(", ")}
                 </p>
+              )}
+              {p.tags.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {p.tags.map((t) => (
+                    <span
+                      key={t}
+                      className="rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400"
+                    >
+                      #{t}
+                    </span>
+                  ))}
+                </div>
               )}
               <p className="mt-1 break-all font-mono text-xs text-zinc-600">{p.fullPath}</p>
               <div className="mt-3 flex items-center justify-between gap-2">
@@ -798,7 +1018,7 @@ export default function ProjectHistory({
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="text-base font-semibold">{detailProject?.projectName ?? openId}</h3>
             <Link
-              href="/"
+              href="/projects"
               className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium transition hover:bg-zinc-700"
             >
               ← Back
@@ -812,7 +1032,24 @@ export default function ProjectHistory({
 
           {detail && detailProject && (
             <div className="space-y-4">
-              <WorkflowStepper current={STEP_FOR_TAB[activeTab]} />
+              <WorkflowStepper
+                steps={workflowSteps}
+                current={CURRENT_STAGE_FOR_TAB[activeTab]}
+                onStepClick={(i) => setActiveTab(WORKFLOW_STAGES[i].tab)}
+              />
+              {nextStepIndex >= 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab(WORKFLOW_STAGES[nextStepIndex].tab)}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-indigo-500/40 bg-indigo-950/20 px-3 py-2 text-left text-sm text-indigo-200 transition hover:bg-indigo-950/40"
+                >
+                  <span>
+                    <span className="font-medium">Next step:</span>{" "}
+                    {workflowSteps[nextStepIndex].label}
+                  </span>
+                  <span aria-hidden>→</span>
+                </button>
+              )}
               <div className="flex flex-wrap gap-2 border-b border-zinc-800 pb-2">
                 {WORKSPACE_TABS.map((t) => (
                   <button
@@ -855,7 +1092,55 @@ export default function ProjectHistory({
                 >
                   Open folder
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDelete((v) => !v);
+                    setDeleteText("");
+                  }}
+                  className="ml-auto rounded-lg border border-red-900/60 bg-red-950/30 px-3 py-1.5 text-xs font-medium text-red-300 transition hover:bg-red-950/60"
+                >
+                  Delete project
+                </button>
               </div>
+
+              {showDelete && (
+                <div className="mt-2 rounded-lg border border-red-900/60 bg-red-950/20 p-4">
+                  <p className="text-sm font-semibold text-red-300">Delete this project permanently?</p>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    This removes the whole folder (
+                    <span className="font-mono">{detailProject?.folderName ?? openId}</span>) and every
+                    file in it from <span className="font-mono">C:\research</span>. This cannot be undone.
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <input
+                      className={`${inputClass} max-w-[220px] font-mono`}
+                      value={deleteText}
+                      onChange={(e) => setDeleteText(e.target.value)}
+                      placeholder="Type DELETE to confirm"
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete()}
+                      disabled={deleteText !== "DELETE" || deleting}
+                      className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {deleting ? "Deleting…" : "Delete permanently"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowDelete(false);
+                        setDeleteText("");
+                      }}
+                      className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium transition hover:bg-zinc-700"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
               <p className="break-all font-mono text-xs text-emerald-400">{detailProject.fullPath}</p>
 
               {!detailProject.hasMetadata && (
@@ -896,33 +1181,155 @@ export default function ProjectHistory({
                 </p>
               </div>
 
-              <FileList title="Raw files" files={detail.rawFiles ?? []} />
-              <FileList title="Clean files" files={detail.cleanFiles ?? []} />
-              <FileList title="Report files" files={detail.reportFiles ?? []} />
+              {/* Tags */}
+              <div>
+                <p className="text-xs font-medium text-zinc-500">Tags</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  {tags.length === 0 && <span className="text-sm text-zinc-600">none</span>}
+                  {tags.map((t) => (
+                    <span
+                      key={t}
+                      className="flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300"
+                    >
+                      #{t}
+                      <button
+                        type="button"
+                        onClick={() => removeTag(t)}
+                        disabled={tagSaving}
+                        aria-label={`Remove tag ${t}`}
+                        className="text-zinc-500 transition hover:text-red-400 disabled:opacity-50"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    addTag();
+                  }}
+                  className="mt-2 flex gap-2"
+                >
+                  <input
+                    className={`${inputClass} max-w-xs`}
+                    value={tagInput}
+                    onChange={(e) => setTagInput(e.target.value)}
+                    placeholder="Add a tag…"
+                    maxLength={40}
+                  />
+                  <button
+                    type="submit"
+                    disabled={tagSaving || !tagInput.trim()}
+                    className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-medium transition hover:bg-zinc-700 disabled:opacity-50"
+                  >
+                    {tagSaving ? "Saving…" : "Add tag"}
+                  </button>
+                </form>
+              </div>
+
+              {/* Research quality — transparent coverage, no score */}
+              <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950/50 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-semibold">Research quality</h4>
+                    <p className="text-xs text-zinc-400">
+                      A transparent coverage check before you export — not a score.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openId && void loadQuality(openId)}
+                    disabled={qualityLoading}
+                    className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1 text-xs font-medium transition hover:bg-zinc-700 disabled:opacity-50"
+                  >
+                    {qualityLoading ? "Checking…" : "Re-check"}
+                  </button>
+                </div>
+                {quality ? (
+                  <>
+                    <ul className="space-y-1">
+                      {quality.checks.map((c) => (
+                        <li key={c.id} className="flex items-center gap-2 text-sm">
+                          <span
+                            className={
+                              c.status === "ok"
+                                ? "text-emerald-400"
+                                : c.status === "warn"
+                                  ? "text-amber-400"
+                                  : "text-red-400"
+                            }
+                            aria-hidden
+                          >
+                            {c.status === "ok" ? "✓" : c.status === "warn" ? "!" : "✗"}
+                          </span>
+                          <span className="text-zinc-200">{c.label}</span>
+                          <span className="text-xs text-zinc-500">— {c.detail}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {quality.gaps.length > 0 && (
+                      <div className="mt-2 border-t border-zinc-800 pt-2">
+                        <p className="text-xs font-medium text-amber-400">Gaps to address</p>
+                        <ul className="mt-1 space-y-1">
+                          {quality.gaps.map((g, i) => (
+                            <li key={i} className="text-xs text-amber-300">
+                              • {g}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-xs text-zinc-500">
+                    {qualityLoading ? "Checking…" : "No coverage data."}
+                  </p>
+                )}
+              </div>
+
+              <details className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4">
+                <summary className="cursor-pointer text-sm font-medium text-zinc-300">
+                  Files (
+                  {(detail.rawFiles?.length ?? 0) +
+                    (detail.cleanFiles?.length ?? 0) +
+                    (detail.reportFiles?.length ?? 0)}
+                  )
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <FileList title="Raw files" files={detail.rawFiles ?? []} />
+                  <FileList title="Clean files" files={detail.cleanFiles ?? []} />
+                  <FileList title="Report files" files={detail.reportFiles ?? []} />
+                </div>
+              </details>
 
               {detail.prompts &&
                 (detail.prompts.strategy ||
                   detail.prompts.coldEmail ||
                   detail.prompts.creativeHooks ||
                   detail.prompts.master) && (
-                  <div className="space-y-3">
-                    <p className="text-sm font-semibold">Prompt previews</p>
-                    {detail.prompts.strategy && (
-                      <CopyablePrompt title="Strategy Analysis Prompt" text={detail.prompts.strategy} />
-                    )}
-                    {detail.prompts.coldEmail && (
-                      <CopyablePrompt title="Cold Email Prompt" text={detail.prompts.coldEmail} />
-                    )}
-                    {detail.prompts.creativeHooks && (
-                      <CopyablePrompt
-                        title="Creative Hooks Prompt"
-                        text={detail.prompts.creativeHooks}
-                      />
-                    )}
-                    {detail.prompts.master && (
-                      <CopyablePrompt title="Master Analysis Prompt" text={detail.prompts.master} />
-                    )}
-                  </div>
+                  <details className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4">
+                    <summary className="cursor-pointer text-sm font-medium text-zinc-300">
+                      Generated prompts
+                    </summary>
+                    <div className="mt-3 space-y-3">
+                      {detail.prompts.strategy && (
+                        <CopyablePrompt title="Strategy Analysis Prompt" text={detail.prompts.strategy} />
+                      )}
+                      {detail.prompts.coldEmail && (
+                        <CopyablePrompt title="Cold Email Prompt" text={detail.prompts.coldEmail} />
+                      )}
+                      {detail.prompts.creativeHooks && (
+                        <CopyablePrompt
+                          title="Creative Hooks Prompt"
+                          text={detail.prompts.creativeHooks}
+                        />
+                      )}
+                      {detail.prompts.master && (
+                        <CopyablePrompt title="Master Analysis Prompt" text={detail.prompts.master} />
+                      )}
+                    </div>
+                  </details>
                 )}
 
                 </>
@@ -939,8 +1346,29 @@ export default function ProjectHistory({
                   </p>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1">
+                <label className="block space-y-1">
+                  <span className={labelClass}>Syncore template (optional — produces a specific deliverable)</span>
+                  <select
+                    className={inputClass}
+                    value={spTemplate}
+                    onChange={(e) => setSpTemplate(e.target.value)}
+                  >
+                    <option value="">— none (use prompt type below) —</option>
+                    {REPORT_TEMPLATES.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </select>
+                  {spTemplate && (
+                    <span className="block text-xs text-zinc-500">
+                      {reportTemplate(spTemplate)?.description} — overrides the prompt type.
+                    </span>
+                  )}
+                </label>
+
+                {!spTemplate && (
+                  <label className="block space-y-1 sm:max-w-xs">
                     <span className={labelClass}>Prompt type</span>
                     <select
                       className={inputClass}
@@ -954,57 +1382,67 @@ export default function ProjectHistory({
                       ))}
                     </select>
                   </label>
-                  <label className="space-y-1">
-                    <span className={labelClass}>Max chars per file (1000-30000)</span>
-                    <input
-                      type="number"
-                      min={1000}
-                      max={30000}
-                      className={inputClass}
-                      value={spMaxChars}
-                      onChange={(e) => setSpMaxChars(e.target.value)}
-                    />
-                  </label>
-                </div>
+                )}
 
-                <div className="flex flex-wrap gap-4 text-sm text-zinc-300">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={spIncludeRaw}
-                      onChange={() => setSpIncludeRaw((v) => !v)}
-                      className="h-4 w-4 accent-indigo-500"
-                    />
-                    Include raw files
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={spIncludeClean}
-                      onChange={() => setSpIncludeClean((v) => !v)}
-                      className="h-4 w-4 accent-indigo-500"
-                    />
-                    Include clean files
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={spIncludeReports}
-                      onChange={() => setSpIncludeReports((v) => !v)}
-                      className="h-4 w-4 accent-indigo-500"
-                    />
-                    Include report files
-                  </label>
-                  <label className="flex items-center gap-2" title="Include full raw output (debug header + stderr) instead of the distilled stdout">
-                    <input
-                      type="checkbox"
-                      checked={spRawMode}
-                      onChange={() => setSpRawMode((v) => !v)}
-                      className="h-4 w-4 accent-indigo-500"
-                    />
-                    Raw mode (full output)
-                  </label>
-                </div>
+                <details className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
+                  <summary className="cursor-pointer text-sm font-medium text-zinc-300">
+                    Advanced options
+                  </summary>
+                  <div className="mt-3 space-y-3">
+                    <label className="block space-y-1 sm:max-w-xs">
+                      <span className={labelClass}>Max chars per file (1000-30000)</span>
+                      <input
+                        type="number"
+                        min={1000}
+                        max={30000}
+                        className={inputClass}
+                        value={spMaxChars}
+                        onChange={(e) => setSpMaxChars(e.target.value)}
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-4 text-sm text-zinc-300">
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={spIncludeRaw}
+                          onChange={() => setSpIncludeRaw((v) => !v)}
+                          className="h-4 w-4 accent-indigo-500"
+                        />
+                        Include raw files
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={spIncludeClean}
+                          onChange={() => setSpIncludeClean((v) => !v)}
+                          className="h-4 w-4 accent-indigo-500"
+                        />
+                        Include clean files
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={spIncludeReports}
+                          onChange={() => setSpIncludeReports((v) => !v)}
+                          className="h-4 w-4 accent-indigo-500"
+                        />
+                        Include report files
+                      </label>
+                      <label
+                        className="flex items-center gap-2"
+                        title="Include full raw output (debug header + stderr) instead of the distilled stdout"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={spRawMode}
+                          onChange={() => setSpRawMode((v) => !v)}
+                          className="h-4 w-4 accent-indigo-500"
+                        />
+                        Raw mode (full output)
+                      </label>
+                    </div>
+                  </div>
+                </details>
 
                 <div className="flex flex-wrap items-center gap-3">
                   <button
@@ -1300,29 +1738,42 @@ export default function ProjectHistory({
                       Reopen saved reports, copy them, or export print-friendly HTML.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={refreshReports}
-                    disabled={rlLoading}
-                    className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium transition hover:bg-zinc-700 disabled:opacity-50"
-                  >
-                    {rlLoading ? "Refreshing..." : "Refresh Reports"}
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-1.5 text-xs text-zinc-400">
+                      <input
+                        type="checkbox"
+                        checked={rlShowPrompts}
+                        onChange={() => setRlShowPrompts((v) => !v)}
+                        className="h-3.5 w-3.5 accent-indigo-500"
+                      />
+                      Show generated prompts
+                    </label>
+                    <button
+                      type="button"
+                      onClick={refreshReports}
+                      disabled={rlLoading}
+                      className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium transition hover:bg-zinc-700 disabled:opacity-50"
+                    >
+                      {rlLoading ? "Refreshing..." : "Refresh Reports"}
+                    </button>
+                  </div>
                 </div>
 
                 {rlError && (
                   <p className="rounded-lg bg-red-950/60 px-3 py-2 text-sm text-red-300">{rlError}</p>
                 )}
 
-                {!rlLoading && !rlError && rlReports.length === 0 && (
+                {!rlLoading && !rlError && visibleReports.length === 0 && (
                   <p className="text-xs text-zinc-500">
-                    No reports found yet. Generate a final report first.
+                    {rlReports.length === 0
+                      ? "No reports found yet. Generate a final report first."
+                      : "No deliverables yet — tick “Show generated prompts” to see the run’s prompts."}
                   </p>
                 )}
 
-                {rlReports.length > 0 && (
+                {visibleReports.length > 0 && (
                   <div className="space-y-2">
-                    {rlReports.map((r) => (
+                    {visibleReports.map((r) => (
                       <div key={r.id} className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-sm">

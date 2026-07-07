@@ -1,15 +1,64 @@
 @import "tailwindcss";
 
+/*
+ * Syncore brand theme.
+ * Palette (from the brand guidelines):
+ *   Primary  #0076FE   Secondary #05DAC3
+ *   Darks    #020626   Lights    #F5FEFF
+ * The app was built on indigo/violet/zinc utilities; rather than touch every
+ * component, we remap those palette tokens to the brand colors here:
+ *   indigo-* -> Syncore blue (primary)
+ *   violet-* -> Syncore teal (secondary, e.g. Autopilot)
+ *   zinc-900/950 + borders -> Syncore navy
+ * Fonts: Manrope (headings) + Poppins (body), per the guidelines.
+ */
+
 :root {
-  --background: #09090b;
-  --foreground: #f4f4f5;
+  --background: #020626;
+  --foreground: #f5feff;
+  /* Brand tokens for direct use (logo, gradients). */
+  --brand-primary: #0076fe;
+  --brand-secondary: #05dac3;
+  --brand-dark: #020626;
+  --brand-light: #f5feff;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-poppins);
+  --font-display: var(--font-manrope);
+  --font-mono: ui-monospace, "SFMono-Regular", "Menlo", "Consolas", monospace;
+}
+
+@theme {
+  /* Brand colors as first-class utilities (bg-brand, text-brand-2, ...). */
+  --color-brand: #0076fe;
+  --color-brand-2: #05dac3;
+  --color-ink: #020626;
+  --color-paper: #f5feff;
+
+  /* Primary = Syncore blue (remaps existing indigo-* utilities). */
+  --color-indigo-200: #bfe0ff;
+  --color-indigo-300: #8ac4ff;
+  --color-indigo-400: #4da3ff;
+  --color-indigo-500: #1a86ff;
+  --color-indigo-600: #0076fe;
+  --color-indigo-700: #0061d6;
+  --color-indigo-950: #051c40;
+
+  /* Secondary = Syncore teal (remaps existing violet-* utilities). */
+  --color-violet-300: #6feadb;
+  --color-violet-400: #1fe3cf;
+  --color-violet-500: #05dac3;
+  --color-violet-600: #07b8a6;
+  --color-violet-950: #04231f;
+
+  /* Dark surfaces tinted toward Syncore navy. */
+  --color-zinc-950: #020626;
+  --color-zinc-900: #0a1030;
+  --color-zinc-800: #161c42;
+  --color-zinc-700: #232b57;
 }
 
 html {
@@ -19,5 +68,15 @@ html {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  font-family: var(--font-poppins), system-ui, Arial, sans-serif;
+}
+
+/* Headings use Manrope (Titles/Headings in the brand guidelines). */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-manrope), system-ui, Arial, sans-serif;
 }

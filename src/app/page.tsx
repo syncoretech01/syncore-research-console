@@ -1,10 +1,10 @@
 import AppShell from "@/components/AppShell";
-import ResearchConsole from "@/components/ResearchConsole";
+import Dashboard from "@/components/Dashboard";
 
 export default function Page() {
   return (
     <AppShell>
-      <ResearchConsole />
+      <Dashboard />
     </AppShell>
   );
 }

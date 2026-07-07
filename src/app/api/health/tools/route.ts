@@ -50,8 +50,8 @@ export async function GET() {
       command: "opencli",
       args: ["--version"],
       noteWhenAvailable:
-        "Reddit and Twitter/X also need the OpenCLI daemon running and the Chrome extension connected.",
-      noteWhenMissing: "Required for Reddit and Twitter/X search.",
+        "Reddit, Twitter/X, LinkedIn, Instagram, Facebook and YouTube search also need the OpenCLI daemon running, the Chrome extension connected, and you logged in to each site. Check the browser bridge with `opencli doctor` (see below).",
+      noteWhenMissing: "Required for Reddit, Twitter/X, LinkedIn, Instagram, Facebook, and YouTube search.",
     },
     {
       name: "gh",

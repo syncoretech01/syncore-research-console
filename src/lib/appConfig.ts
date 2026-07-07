@@ -23,6 +23,10 @@ export interface AppConfig {
   ollamaModel: string;
   /** Explicit paths for any whitelisted tool, keyed by command name. */
   toolOverrides: Record<string, string>;
+  /** Telegram bot token for digest push (optional; blank = disabled). */
+  telegramBotToken: string;
+  /** Telegram chat id digests are sent to (optional; blank = disabled). */
+  telegramChatId: string;
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -32,6 +36,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   defaultSubLangs: "en-orig,en",
   ollamaModel: "",
   toolOverrides: {},
+  telegramBotToken: "",
+  telegramChatId: "",
 };
 
 const CONFIG_DIR = path.join(RESEARCH_ROOT, ".syncore");
@@ -57,6 +63,8 @@ function normalize(input: Partial<AppConfig> | null | undefined): AppConfig {
 
   c.ytDlpPath = typeof c.ytDlpPath === "string" ? c.ytDlpPath.trim() : "";
   c.ollamaModel = typeof c.ollamaModel === "string" ? c.ollamaModel.trim() : "";
+  c.telegramBotToken = typeof c.telegramBotToken === "string" ? c.telegramBotToken.trim() : "";
+  c.telegramChatId = typeof c.telegramChatId === "string" ? c.telegramChatId.trim() : "";
 
   c.toolOverrides =
     c.toolOverrides && typeof c.toolOverrides === "object"

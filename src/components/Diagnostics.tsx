@@ -30,6 +30,25 @@ export default function Diagnostics() {
   const [envLoading, setEnvLoading] = useState(true);
   const [toolsLoading, setToolsLoading] = useState(true);
   const [showPath, setShowPath] = useState(false);
+  const [doctor, setDoctor] = useState<string | null>(null);
+  const [doctorLoading, setDoctorLoading] = useState(false);
+
+  const loadDoctor = useCallback(async () => {
+    setDoctorLoading(true);
+    try {
+      const res = await fetch("/api/health/doctor");
+      const data: { output?: string; available?: boolean } = await res.json();
+      setDoctor(
+        data.available === false
+          ? "opencli not found on PATH — install it (npm i -g @jackwener/opencli)."
+          : data.output ?? "(no output)",
+      );
+    } catch {
+      setDoctor("Could not run opencli doctor.");
+    } finally {
+      setDoctorLoading(false);
+    }
+  }, []);
 
   const loadEnv = useCallback(async () => {
     try {
@@ -112,6 +131,51 @@ export default function Diagnostics() {
             ))}
           </div>
         )}
+      </section>
+
+      {/* Browser bridge (OpenCLI doctor) */}
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold">Browser bridge (OpenCLI)</h2>
+            <p className="text-sm text-zinc-400">
+              Connectivity for the social channels — Reddit, Twitter/X, LinkedIn, Instagram, Facebook,
+              YouTube search. Runs <code className="rounded bg-zinc-800 px-1">opencli doctor</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadDoctor()}
+            disabled={doctorLoading}
+            className="rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm font-medium transition hover:bg-zinc-700 disabled:opacity-50"
+          >
+            {doctorLoading ? "Running…" : "Run doctor"}
+          </button>
+        </div>
+        {doctor && (
+          <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-zinc-950 p-3 text-xs text-zinc-300">
+            {doctor}
+          </pre>
+        )}
+      </section>
+
+      {/* Toolchain updates */}
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5">
+        <h2 className="mb-2 text-base font-semibold">Keeping the toolchain current</h2>
+        <p className="text-sm text-zinc-400">
+          The channels run on the Agent-Reach toolchain (OpenCLI, mcporter, yt-dlp). Platforms change
+          their anti-bot defenses often; keeping these updated is what keeps the social channels
+          working. Update occasionally:
+        </p>
+        <ul className="mt-2 space-y-1 font-mono text-xs text-zinc-400">
+          <li>npm install -g @jackwener/opencli</li>
+          <li>Update the OpenCLI Chrome extension from its releases page</li>
+          <li>pip install -U yt-dlp</li>
+        </ul>
+        <p className="mt-2 text-xs text-zinc-500">
+          &ldquo;Run doctor&rdquo; above reports the installed versions and flags when updates are
+          available.
+        </p>
       </section>
 
       {/* Environment */}

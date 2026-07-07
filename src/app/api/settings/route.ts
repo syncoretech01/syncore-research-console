@@ -13,6 +13,8 @@ const SettingsSchema = z.object({
   defaultSubLangs: z.string().trim().max(100).optional(),
   ollamaModel: z.string().trim().max(100).optional(),
   toolOverrides: z.record(z.string(), z.string()).optional(),
+  telegramBotToken: z.string().trim().max(200).optional(),
+  telegramChatId: z.string().trim().max(100).optional(),
 });
 
 export async function GET() {

@@ -24,7 +24,20 @@ import {
   buildExa,
   buildExaFetch,
   buildReddit,
+  buildRedditRead,
+  buildRedditSubreddit,
   buildTwitter,
+  buildTwitterUser,
+  buildTwitterThread,
+  buildLinkedInPeople,
+  buildLinkedInPosts,
+  buildInstagramSearch,
+  buildInstagramUser,
+  buildFacebookSearch,
+  buildHackerNews,
+  buildNews,
+  buildRss,
+  buildYoutubeSearch,
   buildGithubRepos,
   buildGithubCode,
   buildGithubRepoView,
@@ -32,7 +45,9 @@ import {
   buildWebpage,
   buildYoutube,
   DEFAULT_SUB_LANGS,
+  RECENCY_VALUES,
   type Channel,
+  type Recency,
 } from "./researchCommands";
 import { cleanYoutubeTranscripts } from "./youtubeTranscript";
 import { modeLabel, serviceLabel } from "./researchModes";
@@ -57,6 +72,7 @@ export const RunSchema = z.object({
   serviceFocus: z.array(z.string()).default([]),
   exclusions: z.string().trim().default(""),
   notes: z.string().trim().default(""),
+  recency: z.enum(RECENCY_VALUES).default("any"),
   limit: z.coerce.number().int().min(1).max(20).default(8),
   channels: z.array(z.string()).min(1, "Select at least one channel"),
 
@@ -64,8 +80,20 @@ export const RunSchema = z.object({
   exaFetchUrls: z.array(z.string()).default([]),
   redditQueries: z.array(z.string()).default([]),
   redditSubreddit: z.string().trim().default(""),
+  redditPostUrls: z.array(z.string()).default([]),
+  redditSubreddits: z.array(z.string()).default([]),
   twitterQueries: z.array(z.string()).default([]),
   twitterAccounts: z.array(z.string()).default([]),
+  twitterThreadUrls: z.array(z.string()).default([]),
+  linkedinPeopleQueries: z.array(z.string()).default([]),
+  linkedinPostUrls: z.array(z.string()).default([]),
+  instagramSearchQueries: z.array(z.string()).default([]),
+  instagramUsernames: z.array(z.string()).default([]),
+  facebookSearchQueries: z.array(z.string()).default([]),
+  hackerNewsQueries: z.array(z.string()).default([]),
+  newsQueries: z.array(z.string()).default([]),
+  rssUrls: z.array(z.string()).default([]),
+  youtubeSearchQueries: z.array(z.string()).default([]),
   githubRepoQueries: z.array(z.string()).default([]),
   githubCodeQueries: z.array(z.string()).default([]),
   githubRepo: z.string().trim().default(""),
@@ -88,7 +116,19 @@ export interface ResolvedRunInput {
   exaQueries: string[];
   exaFetchUrls: string[];
   redditQueries: string[];
+  redditPostUrls: string[];
+  redditSubreddits: string[];
   twitterQueries: string[];
+  twitterThreadUrls: string[];
+  linkedinPeopleQueries: string[];
+  linkedinPostUrls: string[];
+  instagramSearchQueries: string[];
+  instagramUsernames: string[];
+  facebookSearchQueries: string[];
+  hackerNewsQueries: string[];
+  newsQueries: string[];
+  rssUrls: string[];
+  youtubeSearchQueries: string[];
   githubRepoQueries: string[];
   githubCodeQueries: string[];
   githubRepo: string;
@@ -96,6 +136,7 @@ export interface ResolvedRunInput {
   youtubeUrls: string[];
   twitterAccounts: string[];
   subLangs: string;
+  recency: Recency;
 }
 
 export type ParseResult =
@@ -191,6 +232,12 @@ export function parseRunRequest(body: unknown): ParseResult {
     clean(data.exaQueries).length +
       clean(data.redditQueries).length +
       clean(data.twitterQueries).length +
+      clean(data.linkedinPeopleQueries).length +
+      clean(data.instagramSearchQueries).length +
+      clean(data.facebookSearchQueries).length +
+      clean(data.youtubeSearchQueries).length +
+      clean(data.hackerNewsQueries).length +
+      clean(data.newsQueries).length +
       clean(data.githubRepoQueries).length +
       clean(data.githubCodeQueries).length >
     0;
@@ -206,7 +253,19 @@ export function parseRunRequest(body: unknown): ParseResult {
   const exaQueries = withFallback(data.exaQueries, topic);
   const exaFetchUrls = clean(data.exaFetchUrls);
   const redditQueries = withFallback(data.redditQueries, topic);
+  const redditPostUrls = clean(data.redditPostUrls);
+  const redditSubreddits = clean(data.redditSubreddits);
   const twitterQueries = withFallback(data.twitterQueries, topic);
+  const twitterThreadUrls = clean(data.twitterThreadUrls);
+  const linkedinPeopleQueries = withFallback(data.linkedinPeopleQueries, topic);
+  const linkedinPostUrls = clean(data.linkedinPostUrls);
+  const instagramSearchQueries = withFallback(data.instagramSearchQueries, topic);
+  const instagramUsernames = clean(data.instagramUsernames);
+  const facebookSearchQueries = withFallback(data.facebookSearchQueries, topic);
+  const hackerNewsQueries = withFallback(data.hackerNewsQueries, topic);
+  const newsQueries = withFallback(data.newsQueries, topic);
+  const rssUrls = clean(data.rssUrls);
+  const youtubeSearchQueries = withFallback(data.youtubeSearchQueries, topic);
   const githubRepoQueries = withFallback(data.githubRepoQueries, topic);
   const githubCodeQueries = withFallback(data.githubCodeQueries, topic);
   const githubRepo = data.githubRepo;
@@ -225,7 +284,19 @@ export function parseRunRequest(body: unknown): ParseResult {
     ...exaQueries,
     ...exaFetchUrls,
     ...redditQueries,
+    ...redditPostUrls,
+    ...redditSubreddits,
     ...twitterQueries,
+    ...twitterThreadUrls,
+    ...linkedinPeopleQueries,
+    ...linkedinPostUrls,
+    ...instagramSearchQueries,
+    ...instagramUsernames,
+    ...facebookSearchQueries,
+    ...hackerNewsQueries,
+    ...newsQueries,
+    ...rssUrls,
+    ...youtubeSearchQueries,
     ...githubRepoQueries,
     ...githubCodeQueries,
     ...webpageUrls,
@@ -250,7 +321,19 @@ export function parseRunRequest(body: unknown): ParseResult {
       exaQueries,
       exaFetchUrls,
       redditQueries,
+      redditPostUrls,
+      redditSubreddits,
       twitterQueries,
+      twitterThreadUrls,
+      linkedinPeopleQueries,
+      linkedinPostUrls,
+      instagramSearchQueries,
+      instagramUsernames,
+      facebookSearchQueries,
+      hackerNewsQueries,
+      newsQueries,
+      rssUrls,
+      youtubeSearchQueries,
       githubRepoQueries,
       githubCodeQueries,
       githubRepo,
@@ -258,6 +341,7 @@ export function parseRunRequest(body: unknown): ParseResult {
       youtubeUrls,
       twitterAccounts,
       subLangs,
+      recency: data.recency,
     },
   };
 }
@@ -285,11 +369,24 @@ interface PromptMeta {
 const CHANNEL_OBJECTIVES: Record<Channel, string> = {
   exa: "Pull broad web facts, benchmarks, competitor and market information.",
   reddit: "Surface real customer complaints, objections, and buyer language.",
+  reddit_read: "Read a specific Reddit thread in full — the post and its comments — for deep pain-point and buyer language.",
+  reddit_subreddit: "Browse a target subreddit's active posts to map the community's recurring problems and topics.",
   twitter: "Capture current operator opinions, expert takes, and fast-moving trends.",
+  twitter_user: "Read specific operators'/competitors' recent tweets for positioning and takes.",
+  twitter_thread: "Read a specific X thread in full for a detailed argument or breakdown.",
+  linkedin_people: "Identify decision-makers and ICP profiles for prospecting and outreach.",
+  linkedin_posts: "Mine a competitor/operator's LinkedIn posts and engagement for positioning and hooks.",
+  instagram_search: "Discover Instagram accounts, hashtags, and creative in the niche (local businesses live here).",
+  instagram_user: "Mine a competitor/prospect's Instagram posts for creative angles and offers.",
+  facebook_search: "Discover Facebook pages, groups, and local businesses in the niche.",
+  hackernews: "Find technical/founder discussion, Show HN launches, and tooling debates.",
+  news: "Track recent press, announcements, funding, and market-moving headlines.",
+  rss: "Monitor specific feeds (competitor blogs, brand mentions, industry news) for fresh signal.",
   github_repos: "Discover open-source tools, products, and technical alternatives.",
   github_code: "Find code examples and implementation patterns.",
   webpage: "Read exact client/competitor pages (sites, pricing, landing pages).",
   youtube: "Extract long-form tutorials, interviews, and competitor education content.",
+  youtube_search: "Discover relevant videos by query (interviews, tutorials, competitor content) to then transcribe.",
 };
 
 function contextLines(meta: PromptMeta): string[] {
@@ -423,7 +520,19 @@ export async function runResearchProject(
     exaQueries,
     exaFetchUrls,
     redditQueries,
+    redditPostUrls,
+    redditSubreddits,
     twitterQueries,
+    twitterThreadUrls,
+    linkedinPeopleQueries,
+    linkedinPostUrls,
+    instagramSearchQueries,
+    instagramUsernames,
+    facebookSearchQueries,
+    hackerNewsQueries,
+    newsQueries,
+    rssUrls,
+    youtubeSearchQueries,
     githubRepoQueries,
     githubCodeQueries,
     githubRepo,
@@ -431,6 +540,7 @@ export async function runResearchProject(
     youtubeUrls,
     twitterAccounts,
     subLangs,
+    recency,
   } = input;
 
   const folders = await createProjectFolder(data.projectName);
@@ -461,14 +571,27 @@ export async function runResearchProject(
     serviceFocus: data.serviceFocus,
     exclusions: data.exclusions,
     notes: data.notes,
+    recency,
     limit: data.limit,
     channels,
     exaQueries,
     exaFetchUrls,
     redditQueries,
     redditSubreddit: data.redditSubreddit,
+    redditPostUrls,
+    redditSubreddits,
     twitterQueries,
     twitterAccounts,
+    twitterThreadUrls,
+    linkedinPeopleQueries,
+    linkedinPostUrls,
+    instagramSearchQueries,
+    instagramUsernames,
+    facebookSearchQueries,
+    hackerNewsQueries,
+    newsQueries,
+    rssUrls,
+    youtubeSearchQueries,
     githubRepoQueries,
     githubCodeQueries,
     githubRepo,
@@ -533,6 +656,10 @@ export async function runResearchProject(
     res.notFound
       ? res.error
       : "OpenCLI failed. Make sure Chrome is open, the OpenCLI extension is connected, and `opencli doctor` passes.";
+  const linkedInHint = (res: CommandResult) =>
+    res.notFound
+      ? res.error
+      : "LinkedIn via OpenCLI failed. Make sure Chrome is open, you are logged in to LinkedIn, and the OpenCLI extension is connected (`opencli doctor`). LinkedIn can also rate-limit automated browsing — try a smaller limit.";
   const githubHint = (res: CommandResult) =>
     res.notFound
       ? res.error
@@ -541,6 +668,8 @@ export async function runResearchProject(
     res.notFound
       ? res.error
       : 'Exa/mcporter failed. Test manually with: mcporter call exa.web_search_exa query="test" numResults=3';
+  const curlHint = (source: string) => (res: CommandResult) =>
+    res.notFound ? res.error : `curl.exe failed or ${source} was unreachable. Check your connection.`;
 
   // Build the task list in a stable, canonical order. Each task returns the
   // step(s) it produced; mapWithConcurrency preserves this order in the output.
@@ -598,6 +727,42 @@ export async function runResearchProject(
     );
   }
 
+  if (channels.includes("reddit_read")) {
+    if (redditPostUrls.length === 0)
+      tasks.push(
+        emptyTask("reddit_read", CHANNEL_LABELS.reddit_read, "No Reddit post URLs/ids provided. Add one per line."),
+      );
+    redditPostUrls.forEach((p, i) =>
+      tasks.push(
+        single({
+          channel: `reddit_read-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.reddit_read} #${i + 1}: ${p}`,
+          spec: buildRedditRead(p, data.limit),
+          rawFileName: `reddit-read-${pad(i + 1)}.yaml`,
+          failureHint: openCliHint,
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("reddit_subreddit")) {
+    if (redditSubreddits.length === 0)
+      tasks.push(
+        emptyTask("reddit_subreddit", CHANNEL_LABELS.reddit_subreddit, "No subreddits provided. Add one per line (no r/ prefix)."),
+      );
+    redditSubreddits.forEach((s, i) =>
+      tasks.push(
+        single({
+          channel: `reddit_subreddit-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.reddit_subreddit} #${i + 1}: ${s}`,
+          spec: buildRedditSubreddit(s, data.limit, recency),
+          rawFileName: `reddit-subreddit-${pad(i + 1)}.yaml`,
+          failureHint: openCliHint,
+        }),
+      ),
+    );
+  }
+
   if (channels.includes("twitter")) {
     if (twitterQueries.length === 0) tasks.push(emptyTask("twitter", CHANNEL_LABELS.twitter, "No Twitter/X queries provided."));
     twitterQueries.forEach((q, i) =>
@@ -607,6 +772,200 @@ export async function runResearchProject(
           label: `${CHANNEL_LABELS.twitter} #${i + 1}: ${q}`,
           spec: buildTwitter(q),
           rawFileName: `twitter-${pad(i + 1)}.yaml`,
+          failureHint: openCliHint,
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("twitter_user")) {
+    if (twitterAccounts.length === 0)
+      tasks.push(
+        emptyTask("twitter_user", CHANNEL_LABELS.twitter_user, "No Twitter/X handles provided. Add one per line."),
+      );
+    twitterAccounts.forEach((u, i) =>
+      tasks.push(
+        single({
+          channel: `twitter_user-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.twitter_user} #${i + 1}: ${u}`,
+          spec: buildTwitterUser(u, data.limit),
+          rawFileName: `twitter-user-${pad(i + 1)}.yaml`,
+          failureHint: openCliHint,
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("twitter_thread")) {
+    if (twitterThreadUrls.length === 0)
+      tasks.push(
+        emptyTask("twitter_thread", CHANNEL_LABELS.twitter_thread, "No Twitter/X thread URLs/ids provided. Add one per line."),
+      );
+    twitterThreadUrls.forEach((t, i) =>
+      tasks.push(
+        single({
+          channel: `twitter_thread-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.twitter_thread} #${i + 1}: ${t}`,
+          spec: buildTwitterThread(t, data.limit),
+          rawFileName: `twitter-thread-${pad(i + 1)}.yaml`,
+          failureHint: openCliHint,
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("linkedin_people")) {
+    if (linkedinPeopleQueries.length === 0)
+      tasks.push(
+        emptyTask("linkedin_people", CHANNEL_LABELS.linkedin_people, "No LinkedIn people-search queries provided."),
+      );
+    linkedinPeopleQueries.forEach((q, i) =>
+      tasks.push(
+        single({
+          channel: `linkedin_people-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.linkedin_people} #${i + 1}: ${q}`,
+          spec: buildLinkedInPeople(q, data.limit),
+          rawFileName: `linkedin-people-${pad(i + 1)}.yaml`,
+          failureHint: linkedInHint,
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("linkedin_posts")) {
+    if (linkedinPostUrls.length === 0)
+      tasks.push(
+        emptyTask(
+          "linkedin_posts",
+          CHANNEL_LABELS.linkedin_posts,
+          "No LinkedIn profile URLs provided. Add one /in/<handle>/ URL per line.",
+        ),
+      );
+    linkedinPostUrls.forEach((url, i) =>
+      tasks.push(
+        single({
+          channel: `linkedin_posts-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.linkedin_posts} #${i + 1}: ${url}`,
+          spec: buildLinkedInPosts(url, data.limit),
+          rawFileName: `linkedin-posts-${pad(i + 1)}.yaml`,
+          failureHint: linkedInHint,
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("instagram_search")) {
+    if (instagramSearchQueries.length === 0)
+      tasks.push(
+        emptyTask("instagram_search", CHANNEL_LABELS.instagram_search, "No Instagram search queries provided."),
+      );
+    instagramSearchQueries.forEach((q, i) =>
+      tasks.push(
+        single({
+          channel: `instagram_search-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.instagram_search} #${i + 1}: ${q}`,
+          spec: buildInstagramSearch(q, data.limit),
+          rawFileName: `instagram-search-${pad(i + 1)}.yaml`,
+          failureHint: openCliHint,
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("instagram_user")) {
+    if (instagramUsernames.length === 0)
+      tasks.push(
+        emptyTask("instagram_user", CHANNEL_LABELS.instagram_user, "No Instagram usernames provided. Add one per line."),
+      );
+    instagramUsernames.forEach((u, i) =>
+      tasks.push(
+        single({
+          channel: `instagram_user-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.instagram_user} #${i + 1}: ${u}`,
+          spec: buildInstagramUser(u, data.limit),
+          rawFileName: `instagram-user-${pad(i + 1)}.yaml`,
+          failureHint: openCliHint,
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("facebook_search")) {
+    if (facebookSearchQueries.length === 0)
+      tasks.push(
+        emptyTask("facebook_search", CHANNEL_LABELS.facebook_search, "No Facebook search queries provided."),
+      );
+    facebookSearchQueries.forEach((q, i) =>
+      tasks.push(
+        single({
+          channel: `facebook_search-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.facebook_search} #${i + 1}: ${q}`,
+          spec: buildFacebookSearch(q, data.limit),
+          rawFileName: `facebook-search-${pad(i + 1)}.yaml`,
+          failureHint: openCliHint,
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("hackernews")) {
+    if (hackerNewsQueries.length === 0)
+      tasks.push(emptyTask("hackernews", CHANNEL_LABELS.hackernews, "No Hacker News queries provided."));
+    hackerNewsQueries.forEach((q, i) =>
+      tasks.push(
+        single({
+          channel: `hackernews-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.hackernews} #${i + 1}: ${q}`,
+          spec: buildHackerNews(q, data.limit),
+          rawFileName: `hackernews-${pad(i + 1)}.json`,
+          failureHint: curlHint("the Hacker News API"),
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("news")) {
+    if (newsQueries.length === 0)
+      tasks.push(emptyTask("news", CHANNEL_LABELS.news, "No news queries provided."));
+    newsQueries.forEach((q, i) =>
+      tasks.push(
+        single({
+          channel: `news-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.news} #${i + 1}: ${q}`,
+          spec: buildNews(q, recency),
+          rawFileName: `news-${pad(i + 1)}.xml`,
+          failureHint: curlHint("Google News"),
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("rss")) {
+    if (rssUrls.length === 0)
+      tasks.push(emptyTask("rss", CHANNEL_LABELS.rss, "No RSS/Atom feed URLs provided. Add one per line."));
+    rssUrls.forEach((url, i) =>
+      tasks.push(
+        single({
+          channel: `rss-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.rss} #${i + 1}: ${url}`,
+          spec: buildRss(url),
+          rawFileName: `rss-${pad(i + 1)}.xml`,
+          failureHint: curlHint("the RSS feed"),
+        }),
+      ),
+    );
+  }
+
+  if (channels.includes("youtube_search")) {
+    if (youtubeSearchQueries.length === 0)
+      tasks.push(emptyTask("youtube_search", CHANNEL_LABELS.youtube_search, "No YouTube search queries provided."));
+    youtubeSearchQueries.forEach((q, i) =>
+      tasks.push(
+        single({
+          channel: `youtube_search-${pad(i + 1)}`,
+          label: `${CHANNEL_LABELS.youtube_search} #${i + 1}: ${q}`,
+          spec: buildYoutubeSearch(q, data.limit, recency),
+          rawFileName: `youtube-search-${pad(i + 1)}.yaml`,
           failureHint: openCliHint,
         }),
       ),

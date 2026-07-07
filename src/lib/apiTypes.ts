@@ -9,6 +9,8 @@ import type { ProjectSummary, FileInfo, ProjectPrompts } from "./projectHistory"
 import type { AnalysisOutputMeta, OutputType } from "./analysisOutputs";
 import type { ReportMeta, ReportType, ReportStyle } from "./reportLibrary";
 import type { PromptType } from "./sourcePack";
+import type { SearchHit, SearchResult } from "./projectSearch";
+import type { ResearchQuality, QualityCheck, QualityStatus } from "./researchQuality";
 
 export type {
   ProjectSummary,
@@ -20,6 +22,11 @@ export type {
   ReportType,
   ReportStyle,
   PromptType,
+  SearchHit,
+  SearchResult,
+  ResearchQuality,
+  QualityCheck,
+  QualityStatus,
 };
 
 // ---- Health ----
@@ -71,6 +78,26 @@ export interface ProjectsResponse {
   projects?: ProjectSummary[];
   error?: string;
 }
+
+export interface SearchResponse {
+  success: boolean;
+  results?: SearchResult[];
+  query?: string;
+  error?: string;
+}
+
+export interface TagsResponse {
+  success: boolean;
+  tags?: string[];
+  error?: string;
+  details?: string[];
+}
+
+export interface QualityResponse {
+  success: boolean;
+  quality?: ResearchQuality;
+  error?: string;
+}
 export interface ProjectDetailResponse {
   success: boolean;
   project?: ProjectSummary;
@@ -80,6 +107,22 @@ export interface ProjectDetailResponse {
   reportFiles?: FileInfo[];
   prompts?: ProjectPrompts;
   error?: string;
+}
+
+// ---- Prospect mode ----
+export interface ProspectResponse {
+  success: boolean;
+  projectId?: string;
+  folder?: string;
+  results?: StepResult[];
+  files?: string[];
+  prompts?: RunPrompts;
+  sourcePack?: string;
+  sourcePackPath?: string;
+  filesIncluded?: string[];
+  truncatedFiles?: string[];
+  error?: string;
+  details?: string[];
 }
 
 // ---- Source pack ----

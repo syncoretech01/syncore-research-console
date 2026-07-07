@@ -3,12 +3,21 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { BrandMark, BrandWordmark } from "@/components/Brand";
 
 const NAV = [
-  { href: "/", label: "New Research" },
+  { href: "/", label: "Home" },
+  { href: "/research", label: "New Research" },
+  { href: "/prospect", label: "Prospect" },
+  { href: "/pipeline", label: "Lead Pipeline" },
+  { href: "/leads", label: "Leads" },
   { href: "/projects", label: "Projects" },
+  { href: "/watchlist", label: "Watchlist" },
+  { href: "/compare", label: "Compare" },
   { href: "/settings", label: "Settings" },
   { href: "/diagnostics", label: "Diagnostics" },
+  { href: "/guide", label: "Guide" },
+  { href: "/playbook", label: "Playbook" },
 ];
 
 /** App layout: a left sidebar (top nav on mobile) + the page content area. */
@@ -54,10 +63,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-zinc-950 text-zinc-100 md:flex">
       <aside className="border-b border-zinc-800 bg-zinc-900/40 md:flex md:w-56 md:shrink-0 md:flex-col md:border-b-0 md:border-r">
         <div className="flex items-center gap-2 px-5 py-5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold">
-            SY
-          </span>
-          <span className="text-sm font-semibold">Syncore Console</span>
+          <BrandMark className="h-8 w-8" />
+          <BrandWordmark className="text-xl" />
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:overflow-visible">
           {NAV.map((n) => (
