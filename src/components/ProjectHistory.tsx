@@ -7,6 +7,7 @@ import { channelLabel } from "@/lib/labels";
 import { inputClass, labelClass } from "@/components/ui";
 import CopyablePrompt from "@/components/CopyablePrompt";
 import WorkflowStepper from "@/components/WorkflowStepper";
+import NicheBriefPanel from "@/components/NicheBriefPanel";
 import { useToast } from "@/components/Toaster";
 import { useRouter } from "next/navigation";
 import { FORM_KEY, metadataToForm } from "@/lib/researchForm";
@@ -14,13 +15,14 @@ import { REPORT_TEMPLATES, reportTemplate } from "@/lib/reportTemplates";
 
 // ---- Project History ----
 
-type WorkspaceTab = "overview" | "sourcepack" | "analysis" | "reports";
+type WorkspaceTab = "overview" | "sourcepack" | "analysis" | "reports" | "brief";
 
 const WORKSPACE_TABS: { id: WorkspaceTab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "sourcepack", label: "Source Pack" },
   { id: "analysis", label: "Analysis" },
   { id: "reports", label: "Reports" },
+  { id: "brief", label: "CRM Brief" },
 ];
 
 // Four workflow stages mapping 1:1 to the tabs (Analysis covers AI analysis +
@@ -38,6 +40,8 @@ const CURRENT_STAGE_FOR_TAB: Record<WorkspaceTab, number> = {
   sourcepack: 1,
   analysis: 2,
   reports: 3,
+  // The CRM brief is a final export action, downstream of the report.
+  brief: 3,
 };
 
 interface ProjectSummary {
@@ -1882,6 +1886,8 @@ export default function ProjectHistory({
               </div>
                 </>
               )}
+
+              {activeTab === "brief" && openId && <NicheBriefPanel projectId={openId} />}
             </div>
           )}
         </div>
