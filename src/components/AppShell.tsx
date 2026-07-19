@@ -14,6 +14,7 @@ const NAV = [
   { href: "/projects", label: "Projects" },
   { href: "/watchlist", label: "Watchlist" },
   { href: "/compare", label: "Compare" },
+  { href: "/niche-board", label: "Niche Board" },
   { href: "/settings", label: "Settings" },
   { href: "/diagnostics", label: "Diagnostics" },
   { href: "/guide", label: "Guide" },
