@@ -2,6 +2,7 @@ import { z } from "zod";
 import { runProspect, buildProspectRequest } from "@/lib/prospectMode";
 import { parseRunRequest } from "@/lib/researchRunner";
 import { runAutopilot } from "@/lib/autopilot";
+import { runSiteEmailSequence } from "@/lib/siteBrief";
 
 // child_process (+ optional Ollama) require the Node.js runtime; never cached.
 export const runtime = "nodejs";
@@ -9,8 +10,10 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 800;
 
 const BatchSchema = z.object({
-  domains: z.array(z.string()).min(1, "Provide at least one domain").max(25),
+  domains: z.array(z.string()).min(1, "Provide at least one domain").max(100),
   autopilot: z.boolean().default(false),
+  /** When true, each domain runs the full-site crawl → 3-touch email sequence flow. */
+  emailSequence: z.boolean().default(false),
   service: z.string().trim().max(40).optional(),
   market: z.string().trim().max(120).optional(),
 });
@@ -56,6 +59,7 @@ export async function POST(request: Request) {
     new Set(parsed.data.domains.map((d) => d.trim()).filter(Boolean)),
   );
   const useAutopilot = parsed.data.autopilot;
+  const useEmailSequence = parsed.data.emailSequence;
   const sdr = { service: parsed.data.service, market: parsed.data.market };
 
   if (domains.length === 0) {
@@ -82,7 +86,26 @@ export async function POST(request: Request) {
           const domain = domains[i];
           send({ type: "domain-start", index: i, total: domains.length, domain });
           try {
-            if (useAutopilot) {
+            if (useEmailSequence) {
+              const result = await runSiteEmailSequence(domain, sdr);
+              if (!result.ok) {
+                send({ type: "domain-done", index: i, domain, ok: false, error: result.error });
+                continue;
+              }
+              succeeded += 1;
+              send({
+                type: "domain-done",
+                index: i,
+                domain,
+                ok: true,
+                projectId: result.projectId,
+                folder: result.folder,
+                pagesCrawled: result.pagesCrawled,
+                emailFileRel: result.emailFileRel,
+                emailGenerated: Boolean(result.emailSequence),
+                warning: result.emailWarning,
+              });
+            } else if (useAutopilot) {
               const reqBody = buildProspectRequest(domain, sdr);
               const validated = reqBody ? parseRunRequest(reqBody) : null;
               if (!reqBody || !validated || !validated.ok) {

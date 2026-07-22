@@ -123,6 +123,13 @@ export interface ProspectResponse {
   truncatedFiles?: string[];
   error?: string;
   details?: string[];
+  // Full-site email-sequence flow (emailSequence: true).
+  mode?: "prospect-email-sequence";
+  pagesCrawled?: number;
+  siteFileRel?: string;
+  emailSequence?: string | null;
+  emailFileRel?: string;
+  emailWarning?: string;
 }
 
 // ---- Source pack ----

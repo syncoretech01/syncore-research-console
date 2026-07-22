@@ -18,6 +18,9 @@ interface BatchItem {
   projectId?: string;
   finalReportPath?: string;
   error?: string;
+  pagesCrawled?: number;
+  emailGenerated?: boolean;
+  warning?: string;
 }
 
 /** Trim, drop empties, dedupe (preserving order) — matches the server's batch cleanup. */
@@ -39,6 +42,8 @@ export default function ProspectMode() {
   // SDR targeting (shared by single + batch).
   const [service, setService] = useState("");
   const [market, setMarket] = useState("");
+  // Full-site crawl → one clean file → 3-touch Syncore email sequence (Ollama).
+  const [emailSequence, setEmailSequence] = useState(false);
 
   // Single
   const [domain, setDomain] = useState("");
@@ -70,16 +75,26 @@ export default function ProspectMode() {
           domain: value,
           service: service || undefined,
           market: market.trim() || undefined,
+          emailSequence,
         }),
       });
       const data: ProspectResponse = await res.json();
       if (data.success) {
         setResult(data);
-        const failed = data.results?.filter((r) => !r.success).length ?? 0;
-        toast(
-          failed > 0 ? `Prospect brief ready (${failed} channel(s) had issues)` : "Prospect brief ready",
-          failed > 0 ? "info" : "success",
-        );
+        if (data.mode === "prospect-email-sequence") {
+          toast(
+            data.emailSequence
+              ? `Email sequence ready (${data.pagesCrawled} pages)`
+              : data.emailWarning ?? "Site file saved",
+            data.emailSequence ? "success" : "info",
+          );
+        } else {
+          const failed = data.results?.filter((r) => !r.success).length ?? 0;
+          toast(
+            failed > 0 ? `Prospect brief ready (${failed} channel(s) had issues)` : "Prospect brief ready",
+            failed > 0 ? "info" : "success",
+          );
+        }
       } else {
         setError(data.error ?? "Prospect run failed.");
         toast("Prospect run failed", "error");
@@ -110,6 +125,7 @@ export default function ProspectMode() {
         body: JSON.stringify({
           domains,
           autopilot: batchAutopilot,
+          emailSequence,
           service: service || undefined,
           market: market.trim() || undefined,
         }),
@@ -130,6 +146,9 @@ export default function ProspectMode() {
             projectId: event.projectId as string | undefined,
             finalReportPath: event.finalReportPath as string | undefined,
             error: event.error as string | undefined,
+            pagesCrawled: event.pagesCrawled as number | undefined,
+            emailGenerated: event.emailGenerated as boolean | undefined,
+            warning: event.warning as string | undefined,
           });
         } else if (type === "done") {
           toast(`Batch complete — ${event.succeeded}/${event.total} succeeded`, "success");
@@ -204,6 +223,21 @@ export default function ProspectMode() {
             placeholder="e.g. UAE, Dubai"
           />
         </label>
+        <label className="flex items-start gap-2 rounded-lg border border-violet-900/50 bg-violet-950/20 p-3 sm:col-span-2">
+          <input
+            type="checkbox"
+            checked={emailSequence}
+            onChange={() => setEmailSequence((v) => !v)}
+            className="mt-0.5 h-4 w-4 accent-violet-500"
+          />
+          <span className="text-sm text-zinc-200">
+            Full-site crawl → 3-touch Syncore email sequence
+            <span className="mt-0.5 block text-xs text-zinc-400">
+              Crawls the whole website into one clean file, then local Ollama writes a personalized
+              3-touch cold-email sequence for syncoretech.com outreach. Slower.
+            </span>
+          </span>
+        </label>
       </section>
 
       {mode === "single" ? (
@@ -235,7 +269,9 @@ export default function ProspectMode() {
               </button>
             </form>
             <p className="mt-2 text-xs text-zinc-500">
-              Reads home, about, services, pricing &amp; contact pages. Missing pages fail gracefully.
+              {emailSequence
+                ? "Crawls the whole site → one clean file → 3-touch Syncore email sequence via Ollama."
+                : "Reads home, about, services, pricing & contact pages. Missing pages fail gracefully."}
             </p>
             {error && (
               <p className="mt-3 rounded-lg bg-red-950/60 px-3 py-2 text-sm text-red-300">{error}</p>
@@ -271,6 +307,12 @@ export default function ProspectMode() {
                 {result.folder && (
                   <p className="mt-1 break-all font-mono text-sm text-emerald-400">{result.folder}</p>
                 )}
+                {result.mode === "prospect-email-sequence" && (
+                  <p className="mt-2 text-xs text-zinc-400">
+                    Crawled <span className="font-semibold text-zinc-200">{result.pagesCrawled}</span>{" "}
+                    page(s) → <span className="font-mono">{result.siteFileRel}</span>
+                  </p>
+                )}
                 {result.results && result.results.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {result.results.map((r) => (
@@ -289,6 +331,18 @@ export default function ProspectMode() {
 
               {result.sourcePack && (
                 <CopyablePrompt title="AI Source Pack (paste into ChatGPT / Claude)" text={result.sourcePack} />
+              )}
+
+              {result.emailSequence && (
+                <CopyablePrompt
+                  title="3-Touch Cold Email Sequence (Syncore outreach)"
+                  text={result.emailSequence}
+                />
+              )}
+              {result.mode === "prospect-email-sequence" && result.emailWarning && (
+                <p className="rounded-lg bg-amber-950/40 px-3 py-2 text-sm text-amber-300">
+                  {result.emailWarning}
+                </p>
               )}
 
               {result.files && result.files.length > 0 && (
@@ -317,15 +371,22 @@ export default function ProspectMode() {
               autoCorrect="off"
               spellCheck={false}
             />
-            <label className="mt-3 flex items-center gap-2 text-sm text-zinc-300">
-              <input
-                type="checkbox"
-                checked={batchAutopilot}
-                onChange={() => setBatchAutopilot((v) => !v)}
-                className="h-4 w-4 accent-violet-500"
-              />
-              Auto-analyze each with the local model (Ollama) and build a final report — slower
-            </label>
+            {emailSequence ? (
+              <p className="mt-3 rounded-lg border border-violet-900/50 bg-violet-950/20 px-3 py-2 text-sm text-violet-200">
+                Email-sequence mode is on — each domain is crawled into one clean file and gets a
+                3-touch Syncore sequence via Ollama.
+              </p>
+            ) : (
+              <label className="mt-3 flex items-center gap-2 text-sm text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={batchAutopilot}
+                  onChange={() => setBatchAutopilot((v) => !v)}
+                  className="h-4 w-4 accent-violet-500"
+                />
+                Auto-analyze each with the local model (Ollama) and build a final report — slower
+              </label>
+            )}
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
                 type="button"
@@ -336,7 +397,7 @@ export default function ProspectMode() {
                 {batchRunning ? "Running batch…" : "Build briefs"}
               </button>
               <span className="text-xs text-zinc-500">
-                Up to 25 domains, processed one at a time. Failures are skipped, not fatal.
+                Up to 100 domains, processed one at a time. Failures are skipped, not fatal.
               </span>
             </div>
             {batchError && (
@@ -361,8 +422,23 @@ export default function ProspectMode() {
                       {it.status}
                     </span>
                     <span className="font-mono text-sm text-zinc-200">{it.domain}</span>
+                    {typeof it.pagesCrawled === "number" && (
+                      <span className="text-xs text-zinc-500">
+                        {it.pagesCrawled}p{" "}
+                        {it.emailGenerated ? (
+                          <span className="text-emerald-400">· email ✓</span>
+                        ) : (
+                          <span className="text-amber-400">· no email</span>
+                        )}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-3">
+                    {it.warning && !it.error && (
+                      <span className="max-w-xs truncate text-xs text-amber-300" title={it.warning}>
+                        {it.warning}
+                      </span>
+                    )}
                     {it.error && <span className="text-xs text-red-300">{it.error}</span>}
                     {it.projectId && (
                       <Link

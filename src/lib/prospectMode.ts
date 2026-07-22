@@ -21,6 +21,8 @@ import type { StepResult, RunPrompts } from "./apiTypes";
 export interface ProspectOptions {
   service?: string;
   market?: string;
+  /** Max pages to crawl in the full-site email-sequence flow (see siteBrief). */
+  maxPages?: number;
 }
 
 export interface NormalizedDomain {
