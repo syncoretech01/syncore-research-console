@@ -21,7 +21,7 @@ import { tidyText } from "./extractors";
 import { mapWithConcurrency } from "./concurrency";
 import { saveAnalysisOutput } from "./analysisOutputs";
 import { updateProjectTags } from "./projectHistory";
-import { getConfig } from "./appConfig";
+import { getConfig, reloadConfig } from "./appConfig";
 import { stripAnsi } from "./text";
 import { normalizeProspectDomain } from "./prospectMode";
 import { serviceLabel } from "./researchModes";
@@ -29,7 +29,9 @@ import type { ProspectOptions } from "./prospectMode";
 
 const SITEMAP_TIMEOUT_MS = 20_000;
 const PAGE_TIMEOUT_MS = 60_000;
-const OLLAMA_TIMEOUT_MS = 600_000;
+// Local CPU generation of a full email prompt can be slow, especially while a
+// large model is cold-loading under memory pressure — give it real headroom.
+const OLLAMA_TIMEOUT_MS = 900_000;
 const PAGE_CONCURRENCY = 4;
 
 /** Default page cap for a crawl (kept modest so the consolidated file fits a local model). */
@@ -289,18 +291,24 @@ export function buildConsolidatedFile(business: string, host: string, pages: Pag
 
 /**
  * Build the Ollama prompt that turns the consolidated site file into a 3-touch
- * Syncore cold-email sequence. Touch 1 is link-free (Growth OS guardrail). Pure.
+ * Syncore cold-email sequence.
+ *
+ * `syncoreServices` is the authoritative list of what Syncore can actually sell
+ * (from Settings). The model may ONLY offer services from that list — this is
+ * what stops a small model inventing things Syncore can't deliver (a TMS,
+ * inventory software, etc.). Touch 1 is link-free (Growth OS guardrail). Pure.
  */
 export function buildEmailSequencePrompt(
   business: string,
   siteContent: string,
+  syncoreServices: string,
   opts: ProspectOptions = {},
 ): string {
   const service = (opts.service ?? "").trim();
   const market = (opts.market ?? "").trim();
   const serviceLine = service
-    ? `Offer the Syncore service: **${serviceLabel(service)}**.`
-    : `Lead with the single Syncore service most relevant to what they need.`;
+    ? `Lead with this specific Syncore service: **${serviceLabel(service)}** (only if it genuinely fits — otherwise pick the closest fit from the list above).`
+    : `Pick the 1-2 services from the Syncore list above that best fit this prospect, and pitch only those.`;
   const marketLine = market ? ` They operate in: ${market}.` : "";
 
   // The instructions are BOOKENDED — stated before the content and, crucially,
@@ -308,39 +316,49 @@ export function buildEmailSequencePrompt(
   // most strongly to the end of the context, so a task buried above a large blob
   // gets ignored (the model just summarizes the content). The closing block is
   // what actually steers generation.
-  return `You are an expert B2B cold-email copywriter writing on behalf of **Syncore Tech** (syncoretech.com) — a digital growth & web agency that helps businesses get more customers through Google/Meta ads, high-converting websites, SEO, Google Business Profile, and lead-generation systems.
+  return `You are an expert B2B cold-email copywriter writing on behalf of **Syncore Tech** (syncoretech.com), a done-for-you digital marketing & web agency.
 
-Your task: read the PROSPECT website content below (for ${business})${marketLine} and write a personalized **3-touch cold email sequence** FROM Syncore Tech TO this business. ${serviceLine}
+===== WHAT SYNCORE TECH SELLS (you may ONLY offer services from this list) =====
+${syncoreServices}
+===== END OF SYNCORE SERVICES =====
 
-Hard rules:
-- Ground EVERY email in SPECIFIC details from their website (real services, niche, locations, wording). No generic filler.
-- Do NOT invent facts, numbers, awards, or claims about them. If you infer something, phrase it as an observation, not a fact.
-- Touch 1 (day 0): NO link. Short. One specific observation about their business + one soft question as the CTA.
-- Touch 2 (day 2-3): a concrete, tailored idea or quick win relevant to their site.
+CRITICAL OFFER RULES:
+- Offer ONLY services from the Syncore list above. ${serviceLine}
+- NEVER invent, imply, or offer any product, software, platform, tool, or system that is not in that list. Specifically do NOT offer a TMS, inventory system, logistics software, app, or anything the prospect's own industry builds or sells.
+- Syncore is a marketing SERVICE provider, not a software vendor. Frame every pitch as a marketing service Syncore delivers FOR the prospect to win more customers.
+
+Your task: read the PROSPECT website content below (for ${business})${marketLine} and write a personalized, professional **3-touch cold email sequence** FROM Syncore Tech TO this business.
+
+Writing rules:
+- Ground EVERY email in a SPECIFIC detail from their website (their real service, niche, location, or wording). No generic filler.
+- Do NOT invent facts, numbers, awards, or claims about the prospect. Phrase inferences as observations, not facts.
+- Professional and human: a proper greeting, one clear idea, a concrete benefit tied to a real Syncore service, one clear CTA, and sign off as "— Alex, Syncore Tech".
+- Touch 1 (day 0): NO link. One specific observation about their business + a soft question as the CTA.
+- Touch 2 (day 2-3): a concrete, tailored quick win Syncore could deliver (from the services list).
 - Touch 3 (day 5-6): a brief, low-pressure breakup email.
-- Bodies ~60-110 words, plain text, first-person from a Syncore rep.
+- Bodies ~70-110 words, plain text, first-person.
 
 ===== PROSPECT WEBSITE CONTENT (${business}) =====
 ${siteContent}
 ===== END OF WEBSITE CONTENT =====
 
-Now write the 3-touch cold email sequence FROM Syncore Tech TO ${business}, using ONLY specifics from the website above. Do NOT summarize, describe, or review the website or its testimonials — write the emails. ${serviceLine}
+Now write the 3-touch cold email sequence FROM Syncore Tech TO ${business}. Offer ONLY services from the Syncore list at the top — never a product or software Syncore doesn't sell. Use ONLY real specifics from the website above; do NOT summarize or review the website — write the emails.
 
 Output ONLY the sequence, in EXACTLY this format:
 
 Touch 1 (day 0 — no link)
 Subject: <subject line>
-Body: <60-110 words>
-Why this works: <one line naming the specific website detail you used>
+Body: <70-110 words, ends with "— Alex, Syncore Tech">
+Why this works: <one line: the website detail used + which Syncore service is offered>
 
 Touch 2 (day 2-3)
 Subject: <subject line>
-Body: <60-110 words>
+Body: <70-110 words, ends with "— Alex, Syncore Tech">
 Why this works: <one line>
 
 Touch 3 (day 5-6 — breakup)
 Subject: <subject line>
-Body: <60-110 words>
+Body: <70-110 words, ends with "— Alex, Syncore Tech">
 Why this works: <one line>`;
 }
 
@@ -429,7 +447,12 @@ export async function runSiteEmailSequence(
   files.push("metadata.json");
 
   // 4. Generate the 3-touch email sequence with local Ollama.
-  const model = getConfig().ollamaModel.trim();
+  // Read config fresh: getConfig() is process-cached, so a model or
+  // services change saved in Settings must be reloaded to take effect here
+  // (otherwise a running server keeps using the previously cached values).
+  reloadConfig();
+  const config = getConfig();
+  const model = config.ollamaModel.trim();
   let emailSequence: string | null = null;
   let emailFileRel: string | undefined;
   let emailWarning: string | undefined;
@@ -444,7 +467,12 @@ export async function runSiteEmailSequence(
       consolidated.length > MAX_PROMPT_CHARS
         ? `${consolidated.slice(0, MAX_PROMPT_CHARS)}\n…[truncated — see the full site-content.md]`
         : consolidated;
-    const prompt = buildEmailSequencePrompt(business, promptContent, opts);
+    const prompt = buildEmailSequencePrompt(
+      business,
+      promptContent,
+      config.syncoreServices,
+      opts,
+    );
     const res = await runCommand(buildOllama(model), {
       input: prompt,
       timeoutMs: OLLAMA_TIMEOUT_MS,

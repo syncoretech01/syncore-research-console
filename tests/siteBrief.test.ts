@@ -130,17 +130,29 @@ describe("buildConsolidatedFile", () => {
 });
 
 describe("buildEmailSequencePrompt", () => {
-  const prompt = buildEmailSequencePrompt("Acme", "Homepage: we rent dump trucks in Texas.", {
-    service: "meta_ads",
-    market: "Texas",
-  });
+  const services =
+    "Syncore sells: Google Ads, Meta Ads, websites, SEO. We are NOT a software vendor.";
+  const prompt = buildEmailSequencePrompt(
+    "Acme",
+    "Homepage: we rent dump trucks in Texas.",
+    services,
+    { service: "meta_ads", market: "Texas" },
+  );
   it("frames Syncore as the sender and enforces the touch-1 no-link rule", () => {
     expect(prompt).toContain("Syncore Tech");
     expect(prompt).toContain("syncoretech.com");
-    expect(prompt).toMatch(/Touch 1.*NO link/i);
+    expect(prompt).toMatch(/Touch 1.*no link/i);
   });
   it("embeds the site content and the chosen service", () => {
     expect(prompt).toContain("we rent dump trucks in Texas");
     expect(prompt).toContain("Meta Ads");
+  });
+  it("injects the Syncore services list as the only allowed offer", () => {
+    expect(prompt).toContain(services);
+    expect(prompt).toMatch(/ONLY offer services from|only offer services from/i);
+  });
+  it("forbids inventing software / a TMS the prospect's industry sells", () => {
+    expect(prompt).toMatch(/TMS/);
+    expect(prompt).toMatch(/not a software vendor/i);
   });
 });

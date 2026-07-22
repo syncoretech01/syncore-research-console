@@ -21,6 +21,12 @@ export interface AppConfig {
   defaultSubLangs: string;
   /** Default Ollama model for local analysis (Phase 5). */
   ollamaModel: string;
+  /**
+   * What Syncore Tech actually sells — the authoritative capability list the
+   * cold-email generator is allowed to offer. Prevents the model inventing
+   * services Syncore can't deliver (software, TMS, inventory systems, …).
+   */
+  syncoreServices: string;
   /** Explicit paths for any whitelisted tool, keyed by command name. */
   toolOverrides: Record<string, string>;
   /** Telegram bot token for digest push (optional; blank = disabled). */
@@ -29,12 +35,28 @@ export interface AppConfig {
   telegramChatId: string;
 }
 
+/** Default description of what Syncore Tech sells (operator-editable in Settings). */
+export const DEFAULT_SYNCORE_SERVICES = `Syncore Tech is a done-for-you digital marketing & web agency. We ONLY sell these services:
+- Google Ads management (Search, Performance Max, Display, retargeting)
+- Meta (Facebook & Instagram) Ads
+- Ad creatives & short-form video / reels
+- Website design & development, landing pages, and conversion-rate optimization (CRO)
+- SEO (technical, on-page, and local SEO)
+- Google Business Profile setup & optimization
+- Lead-generation systems (funnels, lead capture forms, call/lead tracking)
+- CRM setup & marketing automation (email/SMS follow-up)
+- Organic social media management
+- Content marketing
+
+We are NOT a software vendor. We do NOT build or resell products, apps, platforms, TMS, inventory/logistics systems, or any industry-specific tooling. We deliver marketing services FOR the client's business.`;
+
 export const DEFAULT_CONFIG: AppConfig = {
   ytDlpPath: "",
   jinaBase: "https://r.jina.ai/",
   defaultLimit: 8,
   defaultSubLangs: "en-orig,en",
   ollamaModel: "",
+  syncoreServices: DEFAULT_SYNCORE_SERVICES,
   toolOverrides: {},
   telegramBotToken: "",
   telegramChatId: "",
@@ -63,6 +85,10 @@ function normalize(input: Partial<AppConfig> | null | undefined): AppConfig {
 
   c.ytDlpPath = typeof c.ytDlpPath === "string" ? c.ytDlpPath.trim() : "";
   c.ollamaModel = typeof c.ollamaModel === "string" ? c.ollamaModel.trim() : "";
+  c.syncoreServices =
+    typeof c.syncoreServices === "string" && c.syncoreServices.trim()
+      ? c.syncoreServices.trim()
+      : DEFAULT_SYNCORE_SERVICES;
   c.telegramBotToken = typeof c.telegramBotToken === "string" ? c.telegramBotToken.trim() : "";
   c.telegramChatId = typeof c.telegramChatId === "string" ? c.telegramChatId.trim() : "";
 

@@ -111,6 +111,7 @@ export default function SettingsPanel({ defaultOpen = false }: { defaultOpen?: b
           defaultLimit: config.defaultLimit,
           defaultSubLangs: config.defaultSubLangs,
           ollamaModel: config.ollamaModel,
+          syncoreServices: config.syncoreServices,
           toolOverrides: config.toolOverrides,
           telegramBotToken: config.telegramBotToken,
           telegramChatId: config.telegramChatId,
@@ -233,6 +234,19 @@ export default function SettingsPanel({ defaultOpen = false }: { defaultOpen?: b
                     {config.ollamaModel
                       ? `Model set: ${config.ollamaModel}`
                       : "Not set — Autopilot will skip the AI step."}
+                  </span>
+                </label>
+                <label className="space-y-1 sm:col-span-2">
+                  <span className={labelClass}>What Syncore sells (used to write cold-email sequences)</span>
+                  <textarea
+                    className={`${inputClass} min-h-[160px] font-mono text-xs`}
+                    value={config.syncoreServices}
+                    onChange={(e) => update("syncoreServices", e.target.value)}
+                    placeholder="List the exact services Syncore can deliver…"
+                  />
+                  <span className="text-xs text-zinc-500">
+                    The email generator may ONLY offer services from this list — it will never invent
+                    or pitch anything outside it. Edit this to match exactly what you can sell.
                   </span>
                 </label>
                 <label className="space-y-1">
