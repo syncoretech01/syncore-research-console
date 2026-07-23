@@ -7,7 +7,6 @@ import {
   cleanJinaContent,
   dedupeBoilerplate,
   buildConsolidatedFile,
-  buildEmailSequencePrompt,
   selectService,
 } from "@/lib/siteBrief";
 import type { BusinessProfile } from "@/lib/businessProfile";
@@ -195,52 +194,3 @@ describe("selectService", () => {
   });
 });
 
-describe("buildEmailSequencePrompt", () => {
-  const signature = "Best,\nAlex Carter\nGrowth Consultant | Syncore Tech\nsyncoretech.com";
-  const profile = makeProfile({
-    business: "Acme",
-    industry: "Logistics & Transportation",
-    location: "Dallas, TX",
-    summary: "Acme is a logistics business based in Dallas, TX.",
-    services: ["Freight brokerage", "Dispatch"],
-  });
-  const prompt = buildEmailSequencePrompt(
-    profile,
-    "Homepage: we rent dump trucks in Texas.",
-    "Google Ads",
-    "Their homepage scores 31/100 for mobile speed on Google PageSpeed.",
-    signature,
-    { market: "Texas" },
-  );
-  it("frames Syncore as the sender (never the prospect) and keeps touch 1 link-free", () => {
-    expect(prompt).toContain("syncoretech.com");
-    expect(prompt).toMatch(/FROM (you|Syncore|Alex)/);
-    expect(prompt).toMatch(/Never write from the prospect|Touch 1 \(no link\)/i);
-  });
-  it("pins the single service to offer", () => {
-    expect(prompt).toContain("Google Ads");
-    expect(prompt).toMatch(/offer nothing else|Offer nothing else/i);
-  });
-  it("injects the structured profile facts", () => {
-    expect(prompt).toContain("Logistics & Transportation");
-    expect(prompt).toContain("Dallas, TX");
-    expect(prompt).toContain("Freight brokerage");
-  });
-  it("injects the real gap hook as an opener", () => {
-    expect(prompt).toContain("31/100 for mobile speed");
-    expect(prompt).toMatch(/it is TRUE/i);
-  });
-  it("embeds the site content to personalize from", () => {
-    expect(prompt).toContain("we rent dump trucks in Texas");
-  });
-  it("injects the signature block", () => {
-    expect(prompt).toContain(signature);
-  });
-  it("uses a mail-merge greeting, never a scraped name", () => {
-    expect(prompt).toContain("{{first_name|there}}");
-    expect(prompt).toMatch(/NEVER greet with a name/i);
-  });
-  it("forbids offering the prospect's own trade", () => {
-    expect(prompt).toMatch(/never offer to help them run their own business|their trade/i);
-  });
-});

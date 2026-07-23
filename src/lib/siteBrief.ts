@@ -30,6 +30,15 @@ import { normalizeProspectDomain } from "./prospectMode";
 import { serviceLabel } from "./researchModes";
 import { extractBusinessProfile, type BusinessProfile } from "./businessProfile";
 import { collectSiteSignals, type SiteSignals } from "./siteSignals";
+import {
+  buildTouchPrompt,
+  validateTouch,
+  cleanTouchOutput,
+  assembleSequence,
+  TOUCHES,
+  type EmailContext,
+  type Touch,
+} from "./emailWriter";
 import type { ProspectOptions } from "./prospectMode";
 
 const SITEMAP_TIMEOUT_MS = 20_000;
@@ -425,87 +434,71 @@ function gapHookFor(profile: BusinessProfile, signals: SiteSignals): string {
   return "";
 }
 
+/** How many times to (re)generate a single touch before keeping the best. */
+const MAX_TOUCH_ATTEMPTS = 2;
+
+export interface TouchQa {
+  touch: Touch;
+  problems: string[];
+}
+
+type GenerateResult =
+  | { ok: true; text: string; qa: TouchQa[] }
+  | { ok: false; warning: string };
+
 /**
- * Build the Ollama prompt that turns the structured profile + a short site slice
- * into a 3-touch Syncore cold-email sequence.
- *
- * `serviceToOffer` is the single Syncore service to pitch (from the MATCH stage).
- * Pinning ONE offer — rather than letting a small model pick from a long menu —
- * is what keeps the emails on-offer and stops it pitching the prospect's own
- * trade. The `profile` gives the model clean facts to personalize from instead of
- * only raw scraped text. Touch 1 is link-free. Pure.
+ * WRITE stage — generate the 3-touch sequence ONE email at a time, QA each, and
+ * re-generate (feeding back the specific problems) on failure. Per-touch prompts
+ * keep a small local model focused; the QA/repair loop makes the result reliable.
  */
-export function buildEmailSequencePrompt(
-  profile: BusinessProfile,
-  siteContent: string,
-  serviceToOffer: string,
-  gapHook: string,
-  signature: string,
-  opts: ProspectOptions = {},
-): string {
-  const business = profile.business;
-  const market = (opts.market ?? "").trim();
-  const marketLine = market ? ` (they operate in ${market})` : "";
-  const hookLine = gapHook
-    ? `\nA REAL, specific hook you may open with (it is TRUE — state it plainly, don't exaggerate): ${gapHook}`
-    : "";
+async function generateTouches(
+  model: string,
+  ctx: EmailContext,
+): Promise<GenerateResult> {
+  const texts: string[] = [];
+  const qa: TouchQa[] = [];
 
-  // Structured facts (from the READ stage) — a clean, reliable grounding for the
-  // model, far better than only raw scraped text.
-  const facts = [
-    `- Industry: ${profile.industry || "unknown"}`,
-    profile.location ? `- Location: ${profile.location}` : "",
-    `- What they do: ${profile.summary}`,
-    profile.services.length ? `- Their own services: ${profile.services.slice(0, 6).join("; ")}` : "",
-    profile.keyPhrases.length ? `- Notable wording on their site: ${profile.keyPhrases.slice(0, 4).join(" | ")}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  for (const touch of TOUCHES) {
+    let best: string | null = null;
+    let bestProblems: string[] = ["not generated"];
+    let priorProblems: string[] = [];
 
-  // Deliberately LEAN. A 7B model given a huge multi-section prompt drops rules
-  // and even inverts the sender/recipient. So: one clear role, ONE pinned offer,
-  // clean structured facts + a short site slice to personalize from, one example.
-  return `You are Alex, a growth consultant at Syncore Tech (syncoretech.com), a digital marketing & growth agency. You write cold outreach emails FROM Syncore TO prospect businesses, to win them as marketing clients.
+    for (let attempt = 0; attempt < MAX_TOUCH_ATTEMPTS; attempt++) {
+      const prompt = buildTouchPrompt(touch, ctx, priorProblems);
+      const res = await runCommand(buildOllama(model), {
+        input: prompt,
+        timeoutMs: OLLAMA_TIMEOUT_MS,
+      });
+      if (!res.success) {
+        return {
+          ok: false,
+          warning: res.notFound
+            ? "Ollama was not found. Install it from https://ollama.com. The clean site file was still saved."
+            : res.timedOut
+              ? `Ollama timed out after ${OLLAMA_TIMEOUT_MS / 1000}s. Try a smaller model. The clean site file was saved.`
+              : `Ollama could not generate the sequence: ${res.stderr.trim() || res.error || "no output"}. The clean site file was saved.`,
+        };
+      }
+      const text = cleanTouchOutput(stripAnsi(res.stdout).trim());
+      const v = validateTouch(touch, text, ctx);
+      if (v.ok) {
+        best = text;
+        bestProblems = [];
+        break;
+      }
+      // Keep the attempt with the fewest problems as a fallback.
+      if (!best || v.problems.length < bestProblems.length) {
+        best = text;
+        bestProblems = v.problems;
+      }
+      priorProblems = v.problems;
+    }
 
-You are emailing this prospect: ${business}${marketLine}.
+    texts.push(best ?? "");
+    qa.push({ touch, problems: bestProblems });
+  }
 
-ABOUT THE PROSPECT (facts extracted from their site — use these to personalize; they are the PROSPECT'S business, not Syncore's):
-${facts}${hookLine}
-
-THE OFFER — in every email, offer Syncore's ${serviceToOffer} to help ${business} get MORE CUSTOMERS. Offer nothing else. Never offer to help them run their own business (their trade/operations) — you sell marketing, they run their business.
-
-Below is more content from the PROSPECT'S OWN website. Use it ONLY to personalize:
-"""
-${siteContent}
-"""
-
-Write a professional 3-touch cold email sequence. Rules:
-- Every email is FROM you (Alex at Syncore) TO ${business}. Never write from the prospect's side, and never ask ${business} to do work for you.
-- Greeting is exactly "Hi {{first_name|there}}," — a mail-merge tag. NEVER greet with a name from their website; those are their staff/customers, not the recipient.
-- Ground each email in ONE specific detail from their website. Do not invent facts about them. Consultative and honest — no hype, no fake numbers, no "guaranteed results".
-- Touch 1 (no link): a sharp question about their business, then one line on how ${serviceToOffer} gets them more customers, then a soft qualifying question.
-- Touch 2: a short follow-up, then 3-4 bullet points (each on its own line starting with "- ") of what Syncore would do, then one honest line and a soft call to action.
-- Touch 3: a brief, friendly breakup that leaves the door open.
-- End EVERY email with exactly this signature (do not change it):
-${signature}
-
-VOICE EXAMPLE (adapt to the real prospect — do NOT copy the words):
----
-Touch 1
-Subject: More jobs for your team
-
-Hi {{first_name|there}},
-
-Are new enquiries coming in steadily, or are there quiet stretches you'd like to fill?
-
-We help businesses like yours get in front of people already searching for what you do — usually with Google Ads and a higher-converting website — so more of them reach out.
-
-Are you running any ads to bring in new work right now?
-
-${signature}
----
-
-Now write the 3 emails FROM Alex at Syncore TO ${business}, offering ${serviceToOffer}. Output ONLY the three emails (each with its "Touch N" header, a Subject line, the body, and the signature). No commentary.`;
+  return { ok: true, text: assembleSequence(texts), qa };
 }
 
 export type SiteEmailResult =
@@ -633,40 +626,36 @@ export async function runSiteEmailSequence(
     emailWarning =
       "No Ollama model configured (Settings → Ollama model). The clean site file was saved — set a model and re-run to generate the email sequence.";
   } else {
-    // Feed the model a bounded, front-loaded slice so the whole prompt fits its
+    // Feed the model a bounded, front-loaded slice so each touch prompt fits its
     // context window (the full clean file is still saved to disk above).
     const promptContent =
       consolidated.length > MAX_PROMPT_CHARS
         ? `${consolidated.slice(0, MAX_PROMPT_CHARS)}\n…[truncated — see the full site-content.md]`
         : consolidated;
-    const prompt = buildEmailSequencePrompt(
+    const ctx: EmailContext = {
       profile,
-      promptContent,
+      siteContent: promptContent,
       serviceToOffer,
       gapHook,
-      config.emailSignature,
-      opts,
-    );
-    const res = await runCommand(buildOllama(model), {
-      input: prompt,
-      timeoutMs: OLLAMA_TIMEOUT_MS,
-    });
-    const output = stripAnsi(res.stdout).trim();
-    if (res.success && output) {
-      emailSequence = output;
+      signature: config.emailSignature,
+      market: opts.market,
+    };
+    const gen = await generateTouches(model, ctx);
+    if (gen.ok) {
+      emailSequence = gen.text;
+      const failed = gen.qa.filter((q) => q.problems.length);
+      const qaNote = failed.length
+        ? `> QA: ${failed.length} touch(es) still needed edits — ${failed.map((f) => `T${f.touch}: ${f.problems.join("; ")}`).join(" | ")}.\n`
+        : "> QA: all 3 touches passed the automated checks (no-link touch 1, correct roles, offer named, signature).\n";
       const emailAbs = path.join(folders.reports, "email-sequence.md");
-      const md = `# 3-Touch Cold Email Sequence — ${business}\n\n> Syncore Tech outreach · generated by local Ollama (${model}) from ${pages.length} crawled page(s).\n> Offer: ${serviceToOffer} · Industry: ${profile.industry || "n/a"} (${serviceRationale}).\n\n${output}\n`;
+      const md = `# 3-Touch Cold Email Sequence — ${business}\n\n> Syncore Tech outreach · generated per-touch by local Ollama (${model}) from ${pages.length} crawled page(s).\n> Offer: ${serviceToOffer} · Industry: ${profile.industry || "n/a"} (${serviceRationale}).\n${qaNote}\n${gen.text}\n`;
       await writeTextFile(emailAbs, md);
       emailFileRel = path.relative(folders.root, emailAbs);
       files.push(emailFileRel);
       // Also register it as a cold-email analysis output for the workspace.
-      await saveAnalysisOutput(projectId, "cold-email", `3-Touch Email Sequence (${model})`, output);
+      await saveAnalysisOutput(projectId, "cold-email", `3-Touch Email Sequence (${model})`, gen.text);
     } else {
-      emailWarning = res.notFound
-        ? "Ollama was not found. Install it from https://ollama.com. The clean site file was still saved."
-        : res.timedOut
-          ? `Ollama timed out after ${OLLAMA_TIMEOUT_MS / 1000}s. Try a smaller model. The clean site file was saved.`
-          : `Ollama could not generate the sequence: ${res.stderr.trim() || res.error || "no output"}. The clean site file was saved.`;
+      emailWarning = gen.warning;
     }
   }
 
