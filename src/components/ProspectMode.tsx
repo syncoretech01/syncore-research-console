@@ -329,6 +329,44 @@ export default function ProspectMode() {
                 )}
               </div>
 
+              {result.mode === "prospect-email-sequence" && result.profile && (
+                <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/40 p-5">
+                  <h2 className="text-base font-semibold">Prospect intelligence</h2>
+                  <div className="flex flex-wrap gap-2">
+                    {result.profile.industry && <Chip>{result.profile.industry}</Chip>}
+                    {result.profile.location && <Chip>{result.profile.location}</Chip>}
+                    {result.profile.isLocal && <Chip>Local business</Chip>}
+                    {result.profile.hasOnlineStore && <Chip>Online store</Chip>}
+                    {result.signals?.techStack?.map((t) => (
+                      <Chip key={t}>{t}</Chip>
+                    ))}
+                    {result.signals?.runningAds === false && <Chip tone="amber">No ad pixels</Chip>}
+                    {result.signals?.runningAds === true && (
+                      <Chip tone="emerald">Ads: {result.signals.adPlatforms.join(", ")}</Chip>
+                    )}
+                    {typeof result.signals?.mobilePerfScore === "number" && (
+                      <Chip tone={result.signals.mobilePerfScore < 50 ? "amber" : "emerald"}>
+                        Mobile speed {result.signals.mobilePerfScore}/100
+                      </Chip>
+                    )}
+                  </div>
+                  {result.serviceToOffer && (
+                    <div className="rounded-lg border border-indigo-900/50 bg-indigo-950/20 p-3">
+                      <p className="text-xs font-medium text-zinc-400">Chosen offer</p>
+                      <p className="text-sm font-semibold text-indigo-200">{result.serviceToOffer}</p>
+                      {result.serviceRationale && (
+                        <p className="mt-0.5 text-xs text-zinc-400">Why: {result.serviceRationale}</p>
+                      )}
+                    </div>
+                  )}
+                  {result.gapHook && (
+                    <p className="text-xs text-zinc-400">
+                      <span className="font-medium text-zinc-300">Hook:</span> {result.gapHook}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {result.sourcePack && (
                 <CopyablePrompt title="AI Source Pack (paste into ChatGPT / Claude)" text={result.sourcePack} />
               )}
@@ -457,4 +495,20 @@ export default function ProspectMode() {
       )}
     </>
   );
+}
+
+function Chip({
+  children,
+  tone = "zinc",
+}: {
+  children: React.ReactNode;
+  tone?: "zinc" | "amber" | "emerald";
+}) {
+  const cls =
+    tone === "amber"
+      ? "bg-amber-950/50 text-amber-300"
+      : tone === "emerald"
+        ? "bg-emerald-950/60 text-emerald-300"
+        : "bg-zinc-800 text-zinc-300";
+  return <span className={`rounded-full px-2.5 py-1 text-xs ${cls}`}>{children}</span>;
 }

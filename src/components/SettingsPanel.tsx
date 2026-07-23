@@ -113,6 +113,7 @@ export default function SettingsPanel({ defaultOpen = false }: { defaultOpen?: b
           ollamaModel: config.ollamaModel,
           syncoreServices: config.syncoreServices,
           emailSignature: config.emailSignature,
+          pageSpeedApiKey: config.pageSpeedApiKey,
           toolOverrides: config.toolOverrides,
           telegramBotToken: config.telegramBotToken,
           telegramChatId: config.telegramChatId,
@@ -261,6 +262,19 @@ export default function SettingsPanel({ defaultOpen = false }: { defaultOpen?: b
                   <span className="text-xs text-zinc-500">
                     Appended to every generated cold email. Set your real rep name, title, phone, and
                     site so the emails are ready to send.
+                  </span>
+                </label>
+                <label className="space-y-1 sm:col-span-2">
+                  <span className={labelClass}>PageSpeed Insights API key (optional)</span>
+                  <input
+                    className={`${inputClass} font-mono`}
+                    value={config.pageSpeedApiKey}
+                    onChange={(e) => update("pageSpeedApiKey", e.target.value)}
+                    placeholder="AIza… (free key from Google Cloud → PageSpeed Insights API)"
+                  />
+                  <span className="text-xs text-zinc-500">
+                    Makes the prospect mobile-speed signal dependable (the keyless tier is
+                    rate-limited). Blank = best-effort. Get one free at console.cloud.google.com.
                   </span>
                 </label>
                 <label className="space-y-1">

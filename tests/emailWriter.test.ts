@@ -5,6 +5,7 @@ import {
   expectedServiceTerms,
   cleanTouchOutput,
   assembleSequence,
+  extractSubject,
   type EmailContext,
 } from "@/lib/emailWriter";
 import type { BusinessProfile } from "@/lib/businessProfile";
@@ -103,6 +104,22 @@ describe("validateTouch", () => {
   it("flags a too-short email", () => {
     const short = `Subject: hi\nHi {{first_name|there}}, Google Ads.\n${signature}`;
     expect(validateTouch(1, short, ctx).problems.join(" ")).toMatch(/too short/i);
+  });
+  it("flags a subject that duplicates an earlier touch (case-insensitive)", () => {
+    const t2 = validTouch1.replace("More customers for Acme Freight", "Grow Acme Freight");
+    const v = validateTouch(2, t2, ctx, ["grow acme freight"]);
+    expect(v.problems.join(" ")).toMatch(/duplicates an earlier touch/i);
+  });
+  it("passes a distinct subject on a later touch", () => {
+    const t2 = validTouch1.replace("More customers for Acme Freight", "Following up on your ads");
+    expect(validateTouch(2, t2, ctx, ["More customers for Acme Freight"]).ok).toBe(true);
+  });
+});
+
+describe("extractSubject", () => {
+  it("pulls the subject line, or '' when absent", () => {
+    expect(extractSubject("Subject: Hello there\nBody")).toBe("Hello there");
+    expect(extractSubject("no subject here")).toBe("");
   });
 });
 

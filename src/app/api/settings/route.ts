@@ -14,6 +14,7 @@ const SettingsSchema = z.object({
   ollamaModel: z.string().trim().max(100).optional(),
   syncoreServices: z.string().trim().max(8000).optional(),
   emailSignature: z.string().trim().max(600).optional(),
+  pageSpeedApiKey: z.string().trim().max(200).optional(),
   toolOverrides: z.record(z.string(), z.string()).optional(),
   telegramBotToken: z.string().trim().max(200).optional(),
   telegramChatId: z.string().trim().max(100).optional(),

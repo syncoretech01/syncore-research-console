@@ -119,6 +119,14 @@ export interface TouchValidation {
   problems: string[];
 }
 
+/** Pull the "Subject: ..." line from a generated email ("" if absent). */
+export function extractSubject(text: string): string {
+  const m = text.match(/^\s*subject:\s*(.+)$/im);
+  return m ? m[1].trim() : "";
+}
+
+const normSubject = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+
 /** Strip the signature so link/length checks look only at the message itself. */
 function bodyWithoutSignature(text: string, signature: string): string {
   let body = text;
@@ -134,10 +142,21 @@ const REPLY_OPENER_RE = /^\s*(thank you (for|so much)|thanks (for|so much)|i app
  * Deterministic QA for one generated touch. Returns the problems to feed back
  * into a repair attempt. Pure.
  */
-export function validateTouch(touch: Touch, text: string, ctx: EmailContext): TouchValidation {
+export function validateTouch(
+  touch: Touch,
+  text: string,
+  ctx: EmailContext,
+  priorSubjects: string[] = [],
+): TouchValidation {
   const problems: string[] = [];
   const clean = text.trim();
   const body = bodyWithoutSignature(clean, ctx.signature);
+
+  // Subject line must be distinct from earlier touches.
+  const subject = extractSubject(clean);
+  if (subject && priorSubjects.some((s) => normSubject(s) === normSubject(subject))) {
+    problems.push("the subject line duplicates an earlier touch — use a distinct subject");
+  }
 
   // Signature present.
   const sigTail = ctx.signature.split("\n").filter(Boolean).pop() ?? "Syncore Tech";

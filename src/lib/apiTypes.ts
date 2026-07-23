@@ -8,6 +8,8 @@
 import type { ProjectSummary, FileInfo, ProjectPrompts } from "./projectHistory";
 import type { AnalysisOutputMeta, OutputType } from "./analysisOutputs";
 import type { ReportMeta, ReportType, ReportStyle } from "./reportLibrary";
+import type { BusinessProfile } from "./businessProfile";
+import type { SiteSignals } from "./siteSignals";
 import type { PromptType } from "./sourcePack";
 import type { SearchHit, SearchResult } from "./projectSearch";
 import type { ResearchQuality, QualityCheck, QualityStatus } from "./researchQuality";
@@ -127,6 +129,11 @@ export interface ProspectResponse {
   mode?: "prospect-email-sequence";
   pagesCrawled?: number;
   siteFileRel?: string;
+  profile?: BusinessProfile;
+  signals?: SiteSignals;
+  serviceToOffer?: string;
+  serviceRationale?: string;
+  gapHook?: string;
   emailSequence?: string | null;
   emailFileRel?: string;
   emailWarning?: string;

@@ -93,8 +93,13 @@ export function parsePageSpeedScore(json: string): number | null {
 /**
  * Fetch the raw homepage HTML + PageSpeed and derive the signals. Any failure
  * (blocked curl, rate-limited PageSpeed) degrades gracefully to nulls/empties.
+ * A PageSpeed API key (from Settings) lifts the keyless rate limit — pass it to
+ * make the mobile-speed signal dependable.
  */
-export async function collectSiteSignals(baseUrl: string): Promise<SiteSignals> {
+export async function collectSiteSignals(
+  baseUrl: string,
+  pageSpeedApiKey = "",
+): Promise<SiteSignals> {
   const empty: SiteSignals = {
     techStack: [],
     adPlatforms: [],
@@ -105,9 +110,10 @@ export async function collectSiteSignals(baseUrl: string): Promise<SiteSignals> 
   };
 
   // Fetch raw HTML (curl -sL) and PageSpeed concurrently; both best-effort.
+  const keyParam = pageSpeedApiKey ? `&key=${encodeURIComponent(pageSpeedApiKey)}` : "";
   const pageSpeedUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(
     baseUrl,
-  )}&strategy=mobile&category=performance`;
+  )}&strategy=mobile&category=performance${keyParam}`;
 
   const [htmlRes, psRes] = await Promise.all([
     runCommand(buildRss(baseUrl), { timeoutMs: HTML_TIMEOUT_MS }),

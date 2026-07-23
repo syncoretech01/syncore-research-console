@@ -29,6 +29,9 @@ export interface AppConfig {
   syncoreServices: string;
   /** Signature block appended to every generated cold email. */
   emailSignature: string;
+  /** Google PageSpeed Insights API key (free) — makes the mobile-speed signal
+   * dependable instead of rate-limited. Blank = keyless (best-effort). */
+  pageSpeedApiKey: string;
   /** Explicit paths for any whitelisted tool, keyed by command name. */
   toolOverrides: Record<string, string>;
   /** Telegram bot token for digest push (optional; blank = disabled). */
@@ -70,6 +73,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   ollamaModel: "",
   syncoreServices: DEFAULT_SYNCORE_SERVICES,
   emailSignature: DEFAULT_EMAIL_SIGNATURE,
+  pageSpeedApiKey: "",
   toolOverrides: {},
   telegramBotToken: "",
   telegramChatId: "",
@@ -106,6 +110,7 @@ function normalize(input: Partial<AppConfig> | null | undefined): AppConfig {
     typeof c.emailSignature === "string" && c.emailSignature.trim()
       ? c.emailSignature.trim()
       : DEFAULT_EMAIL_SIGNATURE;
+  c.pageSpeedApiKey = typeof c.pageSpeedApiKey === "string" ? c.pageSpeedApiKey.trim() : "";
   c.telegramBotToken = typeof c.telegramBotToken === "string" ? c.telegramBotToken.trim() : "";
   c.telegramChatId = typeof c.telegramChatId === "string" ? c.telegramChatId.trim() : "";
 

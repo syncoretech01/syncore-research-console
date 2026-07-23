@@ -35,6 +35,7 @@ import {
   validateTouch,
   cleanTouchOutput,
   assembleSequence,
+  extractSubject,
   TOUCHES,
   type EmailContext,
   type Touch,
@@ -457,6 +458,7 @@ async function generateTouches(
 ): Promise<GenerateResult> {
   const texts: string[] = [];
   const qa: TouchQa[] = [];
+  const priorSubjects: string[] = [];
 
   for (const touch of TOUCHES) {
     let best: string | null = null;
@@ -480,7 +482,7 @@ async function generateTouches(
         };
       }
       const text = cleanTouchOutput(stripAnsi(res.stdout).trim());
-      const v = validateTouch(touch, text, ctx);
+      const v = validateTouch(touch, text, ctx, priorSubjects);
       if (v.ok) {
         best = text;
         bestProblems = [];
@@ -496,6 +498,8 @@ async function generateTouches(
 
     texts.push(best ?? "");
     qa.push({ touch, problems: bestProblems });
+    const subject = extractSubject(best ?? "");
+    if (subject) priorSubjects.push(subject);
   }
 
   return { ok: true, text: assembleSequence(texts), qa };
@@ -563,7 +567,8 @@ export async function runSiteEmailSequence(
   const consolidated = buildConsolidatedFile(business, host, pages);
   const profile = extractBusinessProfile(business, host, pages);
   // External signals (ad pixels, tech stack, PageSpeed) — best-effort, non-fatal.
-  const signals = await collectSiteSignals(baseUrl);
+  reloadConfig();
+  const signals = await collectSiteSignals(baseUrl, getConfig().pageSpeedApiKey);
 
   // ===== MATCH: choose the Syncore service to offer (gap-first) =====
   const { serviceToOffer, rationale: serviceRationale, gapHook } = selectService(
