@@ -27,6 +27,8 @@ export interface AppConfig {
    * services Syncore can't deliver (software, TMS, inventory systems, …).
    */
   syncoreServices: string;
+  /** Signature block appended to every generated cold email. */
+  emailSignature: string;
   /** Explicit paths for any whitelisted tool, keyed by command name. */
   toolOverrides: Record<string, string>;
   /** Telegram bot token for digest push (optional; blank = disabled). */
@@ -36,19 +38,29 @@ export interface AppConfig {
 }
 
 /** Default description of what Syncore Tech sells (operator-editable in Settings). */
-export const DEFAULT_SYNCORE_SERVICES = `Syncore Tech is a done-for-you digital marketing & web agency. We ONLY sell these services:
-- Google Ads management (Search, Performance Max, Display, retargeting)
-- Meta (Facebook & Instagram) Ads
-- Ad creatives & short-form video / reels
-- Website design & development, landing pages, and conversion-rate optimization (CRO)
-- SEO (technical, on-page, and local SEO)
-- Google Business Profile setup & optimization
-- Lead-generation systems (funnels, lead capture forms, call/lead tracking)
-- CRM setup & marketing automation (email/SMS follow-up)
-- Organic social media management
-- Content marketing
+export const DEFAULT_SYNCORE_SERVICES = `Syncore Tech is a digital growth, technology, and revenue company — not just a marketing agency. We build complete growth systems and can deliver any of the following FOR a client (pick the 1-2 most relevant to each prospect):
 
-We are NOT a software vendor. We do NOT build or resell products, apps, platforms, TMS, inventory/logistics systems, or any industry-specific tooling. We deliver marketing services FOR the client's business.`;
+WEBSITES & E-COMMERCE — custom business, lead-gen, and service websites; redesigns; landing pages; WordPress, Shopify, Webflow, Wix, Next.js/React; e-commerce stores (Shopify/WooCommerce/Magento); conversion-rate optimization; speed/UX optimization; hosting & maintenance.
+SOFTWARE & APPS — custom web apps, SaaS/MVP builds, customer/vendor/employee portals, dashboards, booking/scheduling/quoting/order systems, iOS/Android/cross-platform apps, API & systems integration.
+BRANDING & CREATIVE — brand strategy, logo & visual identity, brand guidelines, sales collateral, pitch/investor decks, graphic design, social creative, video & motion editing.
+SEO — technical, on-page, off-page, and local SEO; content SEO; Google Business Profile; AI/answer-engine optimization.
+PAID ADS — Google Ads (Search/PMax/Shopping/YouTube), Microsoft Ads, Meta (Facebook/Instagram), LinkedIn, TikTok, programmatic; full paid-media management, tracking & attribution.
+SOCIAL & CONTENT — social media management & content, blogs/long-form, website & ad copywriting, email & SMS marketing.
+LEAD GEN & OUTBOUND — B2B lead research, data enrichment & email verification, cold-email infrastructure & multi-touch campaigns, LinkedIn prospecting, cold calling, appointment setting.
+CRM & REVENUE OPS — HubSpot/Salesforce/Zoho/GoHighLevel setup, CRM data cleanup & automation, pipeline design, revenue & marketing operations, reporting dashboards.
+AUTOMATION & AI — workflow automation (Zapier/Make/n8n), AI assistants/chatbots/agents, AI integrations (OpenAI/Anthropic), AI-assisted sales & marketing.
+DATA & ANALYTICS — data consolidation & warehousing, BI dashboards (GA4, Looker, Power BI), conversion-rate optimization, reputation management.
+ALSO — technology consulting, cloud/hosting/deployment, QA, white-label services, dedicated teams, and productized packages (Local Business Growth Engine, B2B Outbound Engine, Brand Launch, E-commerce Growth, Sales Ops System, Custom Growth OS, Fractional Growth Team).
+
+Industry experience: logistics/trucking (dispatch, freight brokers, carriers), local service businesses, construction & home services, automotive, healthcare/clinics, e-commerce/retail, professional services, and SaaS/tech.
+
+Syncore delivers these to help the client get more customers, convert more opportunities, and operate more efficiently. Never offer the prospect their own trade back to them — offer a Syncore service that grows THEIR business.`;
+
+/** Default cold-email signature block (operator should set the real rep + phone). */
+export const DEFAULT_EMAIL_SIGNATURE = `Best,
+Alex Carter
+Growth Consultant | Syncore Tech
+syncoretech.com`;
 
 export const DEFAULT_CONFIG: AppConfig = {
   ytDlpPath: "",
@@ -57,6 +69,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   defaultSubLangs: "en-orig,en",
   ollamaModel: "",
   syncoreServices: DEFAULT_SYNCORE_SERVICES,
+  emailSignature: DEFAULT_EMAIL_SIGNATURE,
   toolOverrides: {},
   telegramBotToken: "",
   telegramChatId: "",
@@ -89,6 +102,10 @@ function normalize(input: Partial<AppConfig> | null | undefined): AppConfig {
     typeof c.syncoreServices === "string" && c.syncoreServices.trim()
       ? c.syncoreServices.trim()
       : DEFAULT_SYNCORE_SERVICES;
+  c.emailSignature =
+    typeof c.emailSignature === "string" && c.emailSignature.trim()
+      ? c.emailSignature.trim()
+      : DEFAULT_EMAIL_SIGNATURE;
   c.telegramBotToken = typeof c.telegramBotToken === "string" ? c.telegramBotToken.trim() : "";
   c.telegramChatId = typeof c.telegramChatId === "string" ? c.telegramChatId.trim() : "";
 

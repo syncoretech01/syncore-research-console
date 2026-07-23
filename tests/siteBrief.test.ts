@@ -130,29 +130,34 @@ describe("buildConsolidatedFile", () => {
 });
 
 describe("buildEmailSequencePrompt", () => {
-  const services =
-    "Syncore sells: Google Ads, Meta Ads, websites, SEO. We are NOT a software vendor.";
+  const signature = "Best,\nAlex Carter\nGrowth Consultant | Syncore Tech\nsyncoretech.com";
   const prompt = buildEmailSequencePrompt(
     "Acme",
     "Homepage: we rent dump trucks in Texas.",
-    services,
-    { service: "meta_ads", market: "Texas" },
+    "Google Ads",
+    signature,
+    { market: "Texas" },
   );
-  it("frames Syncore as the sender and enforces the touch-1 no-link rule", () => {
-    expect(prompt).toContain("Syncore Tech");
+  it("frames Syncore as the sender (never the prospect) and keeps touch 1 link-free", () => {
     expect(prompt).toContain("syncoretech.com");
-    expect(prompt).toMatch(/Touch 1.*no link/i);
+    expect(prompt).toMatch(/FROM (you|Syncore|Alex)/);
+    expect(prompt).toMatch(/Never write from the prospect|Touch 1 \(no link\)/i);
   });
-  it("embeds the site content and the chosen service", () => {
+  it("pins the single service to offer", () => {
+    expect(prompt).toContain("Google Ads");
+    expect(prompt).toMatch(/offer nothing else|Offer nothing else/i);
+  });
+  it("embeds the site content to personalize from", () => {
     expect(prompt).toContain("we rent dump trucks in Texas");
-    expect(prompt).toContain("Meta Ads");
   });
-  it("injects the Syncore services list as the only allowed offer", () => {
-    expect(prompt).toContain(services);
-    expect(prompt).toMatch(/ONLY offer services from|only offer services from/i);
+  it("injects the signature block", () => {
+    expect(prompt).toContain(signature);
   });
-  it("forbids inventing software / a TMS the prospect's industry sells", () => {
-    expect(prompt).toMatch(/TMS/);
-    expect(prompt).toMatch(/not a software vendor/i);
+  it("uses a mail-merge greeting, never a scraped name", () => {
+    expect(prompt).toContain("{{first_name|there}}");
+    expect(prompt).toMatch(/NEVER greet with a name/i);
+  });
+  it("forbids offering the prospect's own trade", () => {
+    expect(prompt).toMatch(/never offer to help them run their own business|their trade/i);
   });
 });

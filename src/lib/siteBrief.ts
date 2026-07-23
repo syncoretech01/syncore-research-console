@@ -44,12 +44,12 @@ const MAX_CONSOLIDATED_CHARS = 45_000;
 const MAX_PAGE_CHARS = 6_000;
 /**
  * Cap the slice actually fed to the local model. Small models have a modest
- * context window (Ollama defaults to a few-thousand tokens), so the full clean
- * file can overflow it and truncate the instructions. We front-load the prompt
- * with the highest-signal pages (homepage/about/services come first) and keep it
- * small enough that the bookended instructions always survive.
+ * context window and lose track of instructions (even inverting sender/recipient)
+ * when buried under a large blob — so we front-load the highest-signal pages
+ * (homepage/about/services come first) and keep it small. The full clean file is
+ * still saved to disk; the model only needs enough to personalize one detail.
  */
-const MAX_PROMPT_CHARS = 12_000;
+const MAX_PROMPT_CHARS = 6_000;
 
 // File extensions that are assets, not readable pages.
 const ASSET_RE =
@@ -293,73 +293,62 @@ export function buildConsolidatedFile(business: string, host: string, pages: Pag
  * Build the Ollama prompt that turns the consolidated site file into a 3-touch
  * Syncore cold-email sequence.
  *
- * `syncoreServices` is the authoritative list of what Syncore can actually sell
- * (from Settings). The model may ONLY offer services from that list — this is
- * what stops a small model inventing things Syncore can't deliver (a TMS,
- * inventory software, etc.). Touch 1 is link-free (Growth OS guardrail). Pure.
+ * `serviceToOffer` is the single Syncore service to pitch (the operator's chosen
+ * "Service to sell", or a safe default). Pinning ONE offer — rather than letting
+ * a small model pick from a long menu — is what keeps the emails on-offer and
+ * stops it pitching the prospect's own trade. Touch 1 is link-free. Pure.
  */
 export function buildEmailSequencePrompt(
   business: string,
   siteContent: string,
-  syncoreServices: string,
+  serviceToOffer: string,
+  signature: string,
   opts: ProspectOptions = {},
 ): string {
-  const service = (opts.service ?? "").trim();
   const market = (opts.market ?? "").trim();
-  const serviceLine = service
-    ? `Lead with this specific Syncore service: **${serviceLabel(service)}** (only if it genuinely fits — otherwise pick the closest fit from the list above).`
-    : `Pick the 1-2 services from the Syncore list above that best fit this prospect, and pitch only those.`;
-  const marketLine = market ? ` They operate in: ${market}.` : "";
+  const marketLine = market ? ` (they operate in ${market})` : "";
 
-  // The instructions are BOOKENDED — stated before the content and, crucially,
-  // restated with an explicit output skeleton AFTER it. Small local models attend
-  // most strongly to the end of the context, so a task buried above a large blob
-  // gets ignored (the model just summarizes the content). The closing block is
-  // what actually steers generation.
-  return `You are an expert B2B cold-email copywriter writing on behalf of **Syncore Tech** (syncoretech.com), a done-for-you digital marketing & web agency.
+  // Deliberately LEAN. A 7B model given a huge multi-section prompt drops rules
+  // and even inverts the sender/recipient. So: one clear role, ONE pinned offer,
+  // a short amount of their site content to personalize from, and one example.
+  return `You are Alex, a growth consultant at Syncore Tech (syncoretech.com), a digital marketing & growth agency. You write cold outreach emails FROM Syncore TO prospect businesses, to win them as marketing clients.
 
-===== WHAT SYNCORE TECH SELLS (you may ONLY offer services from this list) =====
-${syncoreServices}
-===== END OF SYNCORE SERVICES =====
+You are emailing this prospect: ${business}${marketLine}.
 
-CRITICAL OFFER RULES:
-- Offer ONLY services from the Syncore list above. ${serviceLine}
-- NEVER invent, imply, or offer any product, software, platform, tool, or system that is not in that list. Specifically do NOT offer a TMS, inventory system, logistics software, app, or anything the prospect's own industry builds or sells.
-- Syncore is a marketing SERVICE provider, not a software vendor. Frame every pitch as a marketing service Syncore delivers FOR the prospect to win more customers.
+THE OFFER — in every email, offer Syncore's ${serviceToOffer} to help ${business} get MORE CUSTOMERS. Offer nothing else. Never offer to help them run their own business (their trade/operations) — you sell marketing, they run their business.
 
-Your task: read the PROSPECT website content below (for ${business})${marketLine} and write a personalized, professional **3-touch cold email sequence** FROM Syncore Tech TO this business.
-
-Writing rules:
-- Ground EVERY email in a SPECIFIC detail from their website (their real service, niche, location, or wording). No generic filler.
-- Do NOT invent facts, numbers, awards, or claims about the prospect. Phrase inferences as observations, not facts.
-- Professional and human: a proper greeting, one clear idea, a concrete benefit tied to a real Syncore service, one clear CTA, and sign off as "— Alex, Syncore Tech".
-- Touch 1 (day 0): NO link. One specific observation about their business + a soft question as the CTA.
-- Touch 2 (day 2-3): a concrete, tailored quick win Syncore could deliver (from the services list).
-- Touch 3 (day 5-6): a brief, low-pressure breakup email.
-- Bodies ~70-110 words, plain text, first-person.
-
-===== PROSPECT WEBSITE CONTENT (${business}) =====
+Below is content from the PROSPECT'S OWN website. Use it ONLY to personalize (it describes THEIR business, not Syncore's):
+"""
 ${siteContent}
-===== END OF WEBSITE CONTENT =====
+"""
 
-Now write the 3-touch cold email sequence FROM Syncore Tech TO ${business}. Offer ONLY services from the Syncore list at the top — never a product or software Syncore doesn't sell. Use ONLY real specifics from the website above; do NOT summarize or review the website — write the emails.
+Write a professional 3-touch cold email sequence. Rules:
+- Every email is FROM you (Alex at Syncore) TO ${business}. Never write from the prospect's side, and never ask ${business} to do work for you.
+- Greeting is exactly "Hi {{first_name|there}}," — a mail-merge tag. NEVER greet with a name from their website; those are their staff/customers, not the recipient.
+- Ground each email in ONE specific detail from their website. Do not invent facts about them. Consultative and honest — no hype, no fake numbers, no "guaranteed results".
+- Touch 1 (no link): a sharp question about their business, then one line on how ${serviceToOffer} gets them more customers, then a soft qualifying question.
+- Touch 2: a short follow-up, then 3-4 bullet points (each on its own line starting with "- ") of what Syncore would do, then one honest line and a soft call to action.
+- Touch 3: a brief, friendly breakup that leaves the door open.
+- End EVERY email with exactly this signature (do not change it):
+${signature}
 
-Output ONLY the sequence, in EXACTLY this format:
+VOICE EXAMPLE (adapt to the real prospect — do NOT copy the words):
+---
+Touch 1
+Subject: More jobs for your team
 
-Touch 1 (day 0 — no link)
-Subject: <subject line>
-Body: <70-110 words, ends with "— Alex, Syncore Tech">
-Why this works: <one line: the website detail used + which Syncore service is offered>
+Hi {{first_name|there}},
 
-Touch 2 (day 2-3)
-Subject: <subject line>
-Body: <70-110 words, ends with "— Alex, Syncore Tech">
-Why this works: <one line>
+Are new enquiries coming in steadily, or are there quiet stretches you'd like to fill?
 
-Touch 3 (day 5-6 — breakup)
-Subject: <subject line>
-Body: <70-110 words, ends with "— Alex, Syncore Tech">
-Why this works: <one line>`;
+We help businesses like yours get in front of people already searching for what you do — usually with Google Ads and a higher-converting website — so more of them reach out.
+
+Are you running any ads to bring in new work right now?
+
+${signature}
+---
+
+Now write the 3 emails FROM Alex at Syncore TO ${business}, offering ${serviceToOffer}. Output ONLY the three emails (each with its "Touch N" header, a Subject line, the body, and the signature). No commentary.`;
 }
 
 export type SiteEmailResult =
@@ -467,10 +456,15 @@ export async function runSiteEmailSequence(
       consolidated.length > MAX_PROMPT_CHARS
         ? `${consolidated.slice(0, MAX_PROMPT_CHARS)}\n…[truncated — see the full site-content.md]`
         : consolidated;
+    // Pin ONE offer: the operator's chosen "Service to sell", else a safe default.
+    const serviceToOffer = opts.service
+      ? serviceLabel(opts.service)
+      : "Google Ads and a higher-converting website with lead tracking";
     const prompt = buildEmailSequencePrompt(
       business,
       promptContent,
-      config.syncoreServices,
+      serviceToOffer,
+      config.emailSignature,
       opts,
     );
     const res = await runCommand(buildOllama(model), {

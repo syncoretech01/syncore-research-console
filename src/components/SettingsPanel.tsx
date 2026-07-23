@@ -112,6 +112,7 @@ export default function SettingsPanel({ defaultOpen = false }: { defaultOpen?: b
           defaultSubLangs: config.defaultSubLangs,
           ollamaModel: config.ollamaModel,
           syncoreServices: config.syncoreServices,
+          emailSignature: config.emailSignature,
           toolOverrides: config.toolOverrides,
           telegramBotToken: config.telegramBotToken,
           telegramChatId: config.telegramChatId,
@@ -247,6 +248,19 @@ export default function SettingsPanel({ defaultOpen = false }: { defaultOpen?: b
                   <span className="text-xs text-zinc-500">
                     The email generator may ONLY offer services from this list — it will never invent
                     or pitch anything outside it. Edit this to match exactly what you can sell.
+                  </span>
+                </label>
+                <label className="space-y-1 sm:col-span-2">
+                  <span className={labelClass}>Cold-email signature (name, title, company, contact)</span>
+                  <textarea
+                    className={`${inputClass} min-h-[90px] font-mono text-xs`}
+                    value={config.emailSignature}
+                    onChange={(e) => update("emailSignature", e.target.value)}
+                    placeholder={"Best,\nYour Name\nTitle | Syncore Tech\nsyncoretech.com"}
+                  />
+                  <span className="text-xs text-zinc-500">
+                    Appended to every generated cold email. Set your real rep name, title, phone, and
+                    site so the emails are ready to send.
                   </span>
                 </label>
                 <label className="space-y-1">
