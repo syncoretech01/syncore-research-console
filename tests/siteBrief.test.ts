@@ -8,7 +8,41 @@ import {
   dedupeBoilerplate,
   buildConsolidatedFile,
   buildEmailSequencePrompt,
+  selectService,
 } from "@/lib/siteBrief";
+import type { BusinessProfile } from "@/lib/businessProfile";
+import type { SiteSignals } from "@/lib/siteSignals";
+
+function makeProfile(over: Partial<BusinessProfile> = {}): BusinessProfile {
+  return {
+    business: "Acme",
+    host: "acme.com",
+    industry: "Logistics & Transportation",
+    industryKey: "logistics",
+    isLocal: false,
+    hasOnlineStore: false,
+    hasBlog: false,
+    hasBookingOrQuote: false,
+    services: ["Freight brokerage"],
+    location: "",
+    keyPhrases: [],
+    pageCount: 5,
+    summary: "Acme is a logistics business.",
+    ...over,
+  };
+}
+
+function makeSignals(over: Partial<SiteSignals> = {}): SiteSignals {
+  return {
+    techStack: [],
+    adPlatforms: [],
+    analytics: [],
+    runningAds: null,
+    mobilePerfScore: null,
+    htmlReadable: true,
+    ...over,
+  };
+}
 
 describe("isCrawlablePageUrl", () => {
   it("accepts http(s) pages on the same host", () => {
@@ -129,12 +163,52 @@ describe("buildConsolidatedFile", () => {
   });
 });
 
+describe("selectService", () => {
+  it("uses the operator-pinned service when set", () => {
+    const m = selectService(makeProfile(), makeSignals(), { service: "seo" });
+    expect(m.serviceToOffer).toBe("SEO");
+    expect(m.rationale).toMatch(/operator/i);
+  });
+  it("prioritizes a measured slow-mobile gap and cites the real score", () => {
+    const m = selectService(makeProfile({ isLocal: true }), makeSignals({ mobilePerfScore: 31 }));
+    expect(m.serviceToOffer).toMatch(/website/i);
+    expect(m.rationale).toMatch(/31\/100/);
+    expect(m.gapHook).toContain("31/100");
+  });
+  it("offers a custom build when on a template builder", () => {
+    const m = selectService(makeProfile(), makeSignals({ techStack: ["Wix"], mobilePerfScore: 80 }));
+    expect(m.serviceToOffer).toMatch(/custom.*website/i);
+    expect(m.gapHook).toMatch(/Wix/);
+  });
+  it("offers Google Ads with an honest hook when no ad pixels are found", () => {
+    const m = selectService(makeProfile(), makeSignals({ runningAds: false, mobilePerfScore: 90 }));
+    expect(m.serviceToOffer).toMatch(/Google Ads/i);
+    expect(m.gapHook).toMatch(/pixel|ads/i);
+  });
+  it("offers e-commerce growth for an online store", () => {
+    const m = selectService(makeProfile({ hasOnlineStore: true }), makeSignals({ runningAds: true, mobilePerfScore: 90 }));
+    expect(m.serviceToOffer).toMatch(/Shopping|online sales/i);
+  });
+  it("offers Local SEO for a local business with no other gap", () => {
+    const m = selectService(makeProfile({ isLocal: true }), makeSignals({ runningAds: true, mobilePerfScore: 90 }));
+    expect(m.serviceToOffer).toMatch(/Local SEO/i);
+  });
+});
+
 describe("buildEmailSequencePrompt", () => {
   const signature = "Best,\nAlex Carter\nGrowth Consultant | Syncore Tech\nsyncoretech.com";
+  const profile = makeProfile({
+    business: "Acme",
+    industry: "Logistics & Transportation",
+    location: "Dallas, TX",
+    summary: "Acme is a logistics business based in Dallas, TX.",
+    services: ["Freight brokerage", "Dispatch"],
+  });
   const prompt = buildEmailSequencePrompt(
-    "Acme",
+    profile,
     "Homepage: we rent dump trucks in Texas.",
     "Google Ads",
+    "Their homepage scores 31/100 for mobile speed on Google PageSpeed.",
     signature,
     { market: "Texas" },
   );
@@ -146,6 +220,15 @@ describe("buildEmailSequencePrompt", () => {
   it("pins the single service to offer", () => {
     expect(prompt).toContain("Google Ads");
     expect(prompt).toMatch(/offer nothing else|Offer nothing else/i);
+  });
+  it("injects the structured profile facts", () => {
+    expect(prompt).toContain("Logistics & Transportation");
+    expect(prompt).toContain("Dallas, TX");
+    expect(prompt).toContain("Freight brokerage");
+  });
+  it("injects the real gap hook as an opener", () => {
+    expect(prompt).toContain("31/100 for mobile speed");
+    expect(prompt).toMatch(/it is TRUE/i);
   });
   it("embeds the site content to personalize from", () => {
     expect(prompt).toContain("we rent dump trucks in Texas");

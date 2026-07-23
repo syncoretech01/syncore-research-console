@@ -1,17 +1,20 @@
 /**
- * Full-site brief → 3-touch Syncore email sequence.
+ * Full-site brief → 3-touch Syncore email sequence, as a READ → MATCH → WRITE
+ * pipeline (each stage simple and independently testable):
  *
- * For one prospect domain this:
- *   1. Discovers the site's pages (sitemap.xml first, homepage-link fallback).
- *   2. Reads every page through the Jina reader, cleans + dedupes boilerplate,
- *      and consolidates everything into ONE clean file the local model can read.
- *   3. Pipes that file into local Ollama to generate a 3-touch cold-email
- *      sequence FROM Syncore Tech (syncoretech.com) TO the prospect.
+ *   READ  — discover the site's pages (sitemap → homepage links → common paths),
+ *           read each through the Jina reader, clean + dedupe boilerplate,
+ *           consolidate into one clean file, and extract a structured
+ *           BusinessProfile (industry, local?, store?, services, location…).
+ *   MATCH — choose the single Syncore service to offer (operator-pinned, else a
+ *           profile-informed default; gap-based signals plug in here later).
+ *   WRITE — pipe the profile + a short site slice + the chosen offer into local
+ *           Ollama to generate the 3-touch sequence FROM Syncore TO the prospect.
  *
- * Reuses only existing whitelisted command builders (buildRss for raw
- * sitemap/robots fetches, buildWebpage for the Jina reader, buildOllama for
- * generation) — no new command surface. All output stays in the project's folder
- * under RESEARCH_ROOT. No delete.
+ * Reuses only existing whitelisted command builders (buildRss for raw sitemap
+ * fetches, buildWebpage for the Jina reader, buildOllama for generation) — no new
+ * command surface. All output stays in the project's folder under RESEARCH_ROOT.
+ * No delete.
  */
 import path from "node:path";
 import { runCommand } from "./commandRunner";
@@ -25,6 +28,8 @@ import { getConfig, reloadConfig } from "./appConfig";
 import { stripAnsi } from "./text";
 import { normalizeProspectDomain } from "./prospectMode";
 import { serviceLabel } from "./researchModes";
+import { extractBusinessProfile, type BusinessProfile } from "./businessProfile";
+import { collectSiteSignals, type SiteSignals } from "./siteSignals";
 import type { ProspectOptions } from "./prospectMode";
 
 const SITEMAP_TIMEOUT_MS = 20_000;
@@ -38,6 +43,25 @@ const PAGE_CONCURRENCY = 4;
 export const DEFAULT_MAX_PAGES = 20;
 /** How many nested sitemaps (from a sitemap index) we'll follow. */
 const MAX_NESTED_SITEMAPS = 3;
+/** Below this many discovered pages, also try common paths so thin sites read properly. */
+const THIN_DISCOVERY = 6;
+/** Common page paths to try when a site has no/thin sitemap (404s fail gracefully). */
+const COMMON_PATHS = [
+  "about",
+  "about-us",
+  "services",
+  "our-services",
+  "what-we-do",
+  "products",
+  "shop",
+  "pricing",
+  "industries",
+  "solutions",
+  "work",
+  "portfolio",
+  "contact",
+  "contact-us",
+];
 /** Cap the consolidated file (the saved deliverable) — kept fairly complete. */
 const MAX_CONSOLIDATED_CHARS = 45_000;
 /** Per-page cap inside the consolidated file. */
@@ -207,6 +231,12 @@ export async function discoverSitePages(
     if (home.success) found = extractLinksFromMarkdown(home.stdout, host);
   }
 
+  // Thin discovery (no sitemap, JS site, few links) → also try common paths.
+  // Non-existent ones are read as empty and filtered out downstream.
+  if (found.length < THIN_DISCOVERY) {
+    found = found.concat(COMMON_PATHS.map((p) => `${baseUrl}/${p}`));
+  }
+
   return prioritizePages(found, baseUrl, limit);
 }
 
@@ -289,35 +319,162 @@ export function buildConsolidatedFile(business: string, host: string, pages: Pag
   return `${header}${sections.join("\n---")}\n`;
 }
 
+export interface ServiceMatch {
+  /** The single Syncore offer to pitch, phrased for an email. */
+  serviceToOffer: string;
+  /** Why this offer was chosen (shown to the operator; not sent). */
+  rationale: string;
+  /**
+   * A real, specific gap the email may cite as its hook (true facts only, e.g. a
+   * measured PageSpeed score or a missing ad pixel). "" when nothing concrete.
+   */
+  gapHook: string;
+}
+
+const SLOW_MOBILE = 45; // PageSpeed mobile score below this = a real speed gap
+const TEMPLATE_BUILDERS = ["Wix", "Squarespace", "GoDaddy Website Builder", "Duda"];
+
 /**
- * Build the Ollama prompt that turns the consolidated site file into a 3-touch
- * Syncore cold-email sequence.
+ * MATCH stage — choose the Syncore service to offer, gap-first.
  *
- * `serviceToOffer` is the single Syncore service to pitch (the operator's chosen
- * "Service to sell", or a safe default). Pinning ONE offer — rather than letting
- * a small model pick from a long menu — is what keeps the emails on-offer and
- * stops it pitching the prospect's own trade. Touch 1 is link-free. Pure.
+ * Priority: an operator-pinned "Service to sell" always wins. Otherwise pick the
+ * service that fills the biggest measured DIGITAL GAP (slow site, not running
+ * ads, template builder, thin site, sells online, local) and hand the writer a
+ * concrete, true hook. Pure + testable.
+ */
+export function selectService(
+  profile: BusinessProfile,
+  signals: SiteSignals,
+  opts: ProspectOptions = {},
+): ServiceMatch {
+  if (opts.service) {
+    return {
+      serviceToOffer: serviceLabel(opts.service),
+      rationale: "operator-selected service",
+      gapHook: gapHookFor(profile, signals),
+    };
+  }
+
+  // Slow mobile site — a measured, undeniable gap.
+  if (signals.mobilePerfScore !== null && signals.mobilePerfScore < SLOW_MOBILE) {
+    return {
+      serviceToOffer: "a faster, higher-converting website (plus conversion optimization)",
+      rationale: `slow mobile site (PageSpeed ${signals.mobilePerfScore}/100)`,
+      gapHook: `Their homepage scores ${signals.mobilePerfScore}/100 for mobile speed on Google PageSpeed — a slow site loses visitors and wastes ad clicks.`,
+    };
+  }
+  // No/thin website → the website itself is the gap.
+  if (profile.pageCount <= 1 && !profile.hasBlog && profile.services.length === 0) {
+    return {
+      serviceToOffer: "a professional, lead-generating website",
+      rationale: "thin or single-page web presence",
+      gapHook: "They have very little web presence to convert visitors into enquiries.",
+    };
+  }
+  // On a template builder → offer a custom, faster build.
+  const builder = signals.techStack.find((t) => TEMPLATE_BUILDERS.includes(t));
+  if (builder) {
+    return {
+      serviceToOffer: "a custom, faster, higher-converting website",
+      rationale: `template builder (${builder})`,
+      gapHook: `Their site is built on ${builder}, which is often slower and harder to optimize for conversions than a custom build.`,
+    };
+  }
+  // Sells online → e-commerce growth.
+  if (profile.hasOnlineStore || profile.industryKey === "ecommerce") {
+    return {
+      serviceToOffer: "Google Shopping and Meta ads (plus store conversion improvements) to drive more online sales",
+      rationale: "sells online — e-commerce growth",
+      gapHook: gapHookFor(profile, signals),
+    };
+  }
+  // Not running ads → paid acquisition is the opportunity.
+  if (signals.runningAds === false) {
+    const local = profile.isLocal ? " and Local SEO" : "";
+    return {
+      serviceToOffer: `Google Ads${local} to bring in more customers`,
+      rationale: "no ad/retargeting pixels found — not advertising yet",
+      gapHook: "We couldn't find a Meta Pixel or Google Ads tag on their site, so they likely aren't running (or tracking) paid ads yet.",
+    };
+  }
+  if (profile.isLocal) {
+    return {
+      serviceToOffer: "Google Ads and Local SEO to bring in more local customers",
+      rationale: "local service business",
+      gapHook: gapHookFor(profile, signals),
+    };
+  }
+  return {
+    serviceToOffer: "Google Ads and a higher-converting website with lead tracking",
+    rationale: "default growth offer",
+    gapHook: gapHookFor(profile, signals),
+  };
+}
+
+/** Best available true hook when the chosen service wasn't itself gap-driven. */
+function gapHookFor(profile: BusinessProfile, signals: SiteSignals): string {
+  if (signals.mobilePerfScore !== null && signals.mobilePerfScore < 60) {
+    return `Their site scores ${signals.mobilePerfScore}/100 for mobile speed on Google PageSpeed.`;
+  }
+  if (signals.runningAds === false) {
+    return "We couldn't find an ad/retargeting pixel on their site.";
+  }
+  if (profile.location) {
+    return `They serve the ${profile.location} area.`;
+  }
+  return "";
+}
+
+/**
+ * Build the Ollama prompt that turns the structured profile + a short site slice
+ * into a 3-touch Syncore cold-email sequence.
+ *
+ * `serviceToOffer` is the single Syncore service to pitch (from the MATCH stage).
+ * Pinning ONE offer — rather than letting a small model pick from a long menu —
+ * is what keeps the emails on-offer and stops it pitching the prospect's own
+ * trade. The `profile` gives the model clean facts to personalize from instead of
+ * only raw scraped text. Touch 1 is link-free. Pure.
  */
 export function buildEmailSequencePrompt(
-  business: string,
+  profile: BusinessProfile,
   siteContent: string,
   serviceToOffer: string,
+  gapHook: string,
   signature: string,
   opts: ProspectOptions = {},
 ): string {
+  const business = profile.business;
   const market = (opts.market ?? "").trim();
   const marketLine = market ? ` (they operate in ${market})` : "";
+  const hookLine = gapHook
+    ? `\nA REAL, specific hook you may open with (it is TRUE — state it plainly, don't exaggerate): ${gapHook}`
+    : "";
+
+  // Structured facts (from the READ stage) — a clean, reliable grounding for the
+  // model, far better than only raw scraped text.
+  const facts = [
+    `- Industry: ${profile.industry || "unknown"}`,
+    profile.location ? `- Location: ${profile.location}` : "",
+    `- What they do: ${profile.summary}`,
+    profile.services.length ? `- Their own services: ${profile.services.slice(0, 6).join("; ")}` : "",
+    profile.keyPhrases.length ? `- Notable wording on their site: ${profile.keyPhrases.slice(0, 4).join(" | ")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   // Deliberately LEAN. A 7B model given a huge multi-section prompt drops rules
   // and even inverts the sender/recipient. So: one clear role, ONE pinned offer,
-  // a short amount of their site content to personalize from, and one example.
+  // clean structured facts + a short site slice to personalize from, one example.
   return `You are Alex, a growth consultant at Syncore Tech (syncoretech.com), a digital marketing & growth agency. You write cold outreach emails FROM Syncore TO prospect businesses, to win them as marketing clients.
 
 You are emailing this prospect: ${business}${marketLine}.
 
+ABOUT THE PROSPECT (facts extracted from their site — use these to personalize; they are the PROSPECT'S business, not Syncore's):
+${facts}${hookLine}
+
 THE OFFER — in every email, offer Syncore's ${serviceToOffer} to help ${business} get MORE CUSTOMERS. Offer nothing else. Never offer to help them run their own business (their trade/operations) — you sell marketing, they run their business.
 
-Below is content from the PROSPECT'S OWN website. Use it ONLY to personalize (it describes THEIR business, not Syncore's):
+Below is more content from the PROSPECT'S OWN website. Use it ONLY to personalize:
 """
 ${siteContent}
 """
@@ -360,6 +517,11 @@ export type SiteEmailResult =
       pageUrls: string[];
       siteFileRel: string;
       files: string[];
+      profile: BusinessProfile;
+      signals: SiteSignals;
+      serviceToOffer: string;
+      serviceRationale: string;
+      gapHook: string;
       emailSequence: string | null;
       emailFileRel?: string;
       emailWarning?: string;
@@ -382,7 +544,7 @@ export async function runSiteEmailSequence(
   const { host, baseUrl, brand } = domain;
   const business = brand.charAt(0).toUpperCase() + brand.slice(1);
 
-  // 1. Discover pages.
+  // ===== READ: discover → crawl → clean → structured profile =====
   const pageUrls = await discoverSitePages(host, baseUrl, opts.maxPages ?? DEFAULT_MAX_PAGES);
   if (pageUrls.length === 0) {
     return {
@@ -392,7 +554,6 @@ export async function runSiteEmailSequence(
     };
   }
 
-  // 2. Fetch every page through the Jina reader (bounded concurrency).
   const fetched = await mapWithConcurrency(pageUrls, PAGE_CONCURRENCY, async (url) => {
     const res = await runCommand(buildWebpage(url), { timeoutMs: PAGE_TIMEOUT_MS });
     return { url, content: res.success ? cleanJinaContent(res.stdout) : "" };
@@ -407,14 +568,34 @@ export async function runSiteEmailSequence(
   }
 
   const consolidated = buildConsolidatedFile(business, host, pages);
+  const profile = extractBusinessProfile(business, host, pages);
+  // External signals (ad pixels, tech stack, PageSpeed) — best-effort, non-fatal.
+  const signals = await collectSiteSignals(baseUrl);
 
-  // 3. Create the project folder and save the single clean file.
+  // ===== MATCH: choose the Syncore service to offer (gap-first) =====
+  const { serviceToOffer, rationale: serviceRationale, gapHook } = selectService(
+    profile,
+    signals,
+    opts,
+  );
+
+  // Create the project folder and save the READ + MATCH artifacts.
   const folders = await createProjectFolder(`Prospect Email: ${host}`);
+  const projectId = path.basename(folders.root);
   const files: string[] = [];
   const siteFileAbs = path.join(folders.clean, "site-content.md");
   await writeTextFile(siteFileAbs, consolidated);
   const siteFileRel = path.relative(folders.root, siteFileAbs);
   files.push(siteFileRel);
+
+  await writeJsonFile(path.join(folders.root, "profile.json"), {
+    ...profile,
+    signals,
+    serviceToOffer,
+    serviceRationale,
+    gapHook,
+  });
+  files.push("profile.json");
 
   await writeJsonFile(path.join(folders.root, "metadata.json"), {
     projectName: `Prospect Email: ${host}`,
@@ -427,6 +608,9 @@ export async function runSiteEmailSequence(
     baseUrl,
     market: (opts.market ?? "").trim(),
     serviceFocus: opts.service ? [opts.service] : [],
+    industry: profile.industry,
+    serviceToOffer,
+    serviceRationale,
     pagesCrawled: pages.length,
     pageUrls,
     channels: ["webpage"],
@@ -435,10 +619,9 @@ export async function runSiteEmailSequence(
   });
   files.push("metadata.json");
 
-  // 4. Generate the 3-touch email sequence with local Ollama.
-  // Read config fresh: getConfig() is process-cached, so a model or
-  // services change saved in Settings must be reloaded to take effect here
-  // (otherwise a running server keeps using the previously cached values).
+  // ===== WRITE: generate the 3-touch email sequence with local Ollama =====
+  // Read config fresh: getConfig() is process-cached, so a model or services
+  // change saved in Settings must be reloaded to take effect here.
   reloadConfig();
   const config = getConfig();
   const model = config.ollamaModel.trim();
@@ -456,14 +639,11 @@ export async function runSiteEmailSequence(
       consolidated.length > MAX_PROMPT_CHARS
         ? `${consolidated.slice(0, MAX_PROMPT_CHARS)}\n…[truncated — see the full site-content.md]`
         : consolidated;
-    // Pin ONE offer: the operator's chosen "Service to sell", else a safe default.
-    const serviceToOffer = opts.service
-      ? serviceLabel(opts.service)
-      : "Google Ads and a higher-converting website with lead tracking";
     const prompt = buildEmailSequencePrompt(
-      business,
+      profile,
       promptContent,
       serviceToOffer,
+      gapHook,
       config.emailSignature,
       opts,
     );
@@ -475,17 +655,12 @@ export async function runSiteEmailSequence(
     if (res.success && output) {
       emailSequence = output;
       const emailAbs = path.join(folders.reports, "email-sequence.md");
-      const md = `# 3-Touch Cold Email Sequence — ${business}\n\n> Syncore Tech outreach · generated by local Ollama (${model}) from ${pages.length} crawled page(s).\n\n${output}\n`;
+      const md = `# 3-Touch Cold Email Sequence — ${business}\n\n> Syncore Tech outreach · generated by local Ollama (${model}) from ${pages.length} crawled page(s).\n> Offer: ${serviceToOffer} · Industry: ${profile.industry || "n/a"} (${serviceRationale}).\n\n${output}\n`;
       await writeTextFile(emailAbs, md);
       emailFileRel = path.relative(folders.root, emailAbs);
       files.push(emailFileRel);
       // Also register it as a cold-email analysis output for the workspace.
-      await saveAnalysisOutput(
-        path.basename(folders.root),
-        "cold-email",
-        `3-Touch Email Sequence (${model})`,
-        output,
-      );
+      await saveAnalysisOutput(projectId, "cold-email", `3-Touch Email Sequence (${model})`, output);
     } else {
       emailWarning = res.notFound
         ? "Ollama was not found. Install it from https://ollama.com. The clean site file was still saved."
@@ -495,9 +670,9 @@ export async function runSiteEmailSequence(
     }
   }
 
-  // 5. Tag for filtering (best effort).
+  // Tag for filtering (best effort).
   try {
-    await updateProjectTags(path.basename(folders.root), [
+    await updateProjectTags(projectId, [
       "cold-email",
       "email-sequence",
       ...(brand ? [`client-${brand}`] : []),
@@ -508,12 +683,17 @@ export async function runSiteEmailSequence(
 
   return {
     ok: true,
-    projectId: path.basename(folders.root),
+    projectId,
     folder: folders.root,
     pagesCrawled: pages.length,
     pageUrls,
     siteFileRel,
     files,
+    profile,
+    signals,
+    serviceToOffer,
+    serviceRationale,
+    gapHook,
     emailSequence,
     emailFileRel,
     emailWarning,
