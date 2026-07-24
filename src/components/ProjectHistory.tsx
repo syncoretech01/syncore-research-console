@@ -11,6 +11,7 @@ import NicheBriefPanel from "@/components/NicheBriefPanel";
 import { useToast } from "@/components/Toaster";
 import { useRouter } from "next/navigation";
 import { FORM_KEY, metadataToForm } from "@/lib/researchForm";
+import { readJson } from "@/lib/http";
 import { REPORT_TEMPLATES, reportTemplate } from "@/lib/reportTemplates";
 
 // ---- Project History ----
@@ -424,7 +425,7 @@ export default function ProjectHistory({
     setQualityLoading(true);
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(id)}/quality`);
-      const data: QualityResponse = await res.json();
+      const data = await readJson<QualityResponse>(res);
       setQuality(data.success ? data.quality ?? null : null);
     } catch {
       setQuality(null);
@@ -438,7 +439,7 @@ export default function ProjectHistory({
     setRlError(null);
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(id)}/reports`);
-      const data: ReportsResponse = await res.json();
+      const data = await readJson<ReportsResponse>(res);
       if (data.success) setRlReports(data.reports ?? []);
       else setRlError(data.error ?? "Failed to load reports.");
     } catch (e) {
@@ -452,7 +453,7 @@ export default function ProjectHistory({
     setOutputsError(null);
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(id)}/analysis-outputs`);
-      const data: AnalysisOutputsResponse = await res.json();
+      const data = await readJson<AnalysisOutputsResponse>(res);
       if (data.success) setOutputs(data.outputs ?? []);
       else setOutputsError(data.error ?? "Failed to load analysis outputs.");
     } catch (e) {
@@ -468,7 +469,7 @@ export default function ProjectHistory({
     resetProjectScopedState();
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
-      const data: ProjectDetailResponse = await res.json();
+      const data = await readJson<ProjectDetailResponse>(res);
       if (data.success) {
         setDetail(data);
         setTags(data.project?.tags ?? []);
