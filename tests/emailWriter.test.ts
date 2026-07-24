@@ -105,6 +105,31 @@ describe("validateTouch", () => {
     const short = `Subject: hi\nHi {{first_name|there}}, Google Ads.\n${signature}`;
     expect(validateTouch(1, short, ctx).problems.join(" ")).toMatch(/too short/i);
   });
+  it("catches the greeting being used as the Subject line (real regression)", () => {
+    // The model wrote `Subject: Hi {{first_name|there}},` and left the body with
+    // no greeting — this previously passed QA because the greeting regex matched
+    // the subject line.
+    const broken = `Subject: Hi {{first_name|there}},
+
+We noticed your site doesn't have a Google Ads tag. We can help you reach more customers with Google Ads and grow the business steadily over time.
+
+${signature}`;
+    const v = validateTouch(2, broken, ctx);
+    expect(v.ok).toBe(false);
+    expect(v.problems.join(" ")).toMatch(/Subject line must be a real subject/i);
+    expect(v.problems.join(" ")).toMatch(/body must open with the greeting/i);
+  });
+  it("flags a missing Subject line", () => {
+    const noSubject = validTouch1.replace(/^Subject:.*\n/, "");
+    expect(validateTouch(1, noSubject, ctx).problems.join(" ")).toMatch(/missing a "Subject:" line/i);
+  });
+  it("flags a merge tag inside the subject", () => {
+    const tagged = validTouch1.replace(
+      "Subject: More customers for Acme Freight",
+      "Subject: Growing {{first_name|there}}'s business",
+    );
+    expect(validateTouch(1, tagged, ctx).problems.join(" ")).toMatch(/never a merge tag/i);
+  });
   it("flags a subject that duplicates an earlier touch (case-insensitive)", () => {
     const t2 = validTouch1.replace("More customers for Acme Freight", "Grow Acme Freight");
     const v = validateTouch(2, t2, ctx, ["grow acme freight"]);
@@ -127,6 +152,47 @@ describe("cleanTouchOutput", () => {
   it("strips code fences and a leading Touch header", () => {
     expect(cleanTouchOutput("```\nhello\n```")).toBe("hello");
     expect(cleanTouchOutput("### Touch 1\n\nSubject: hi")).toBe("Subject: hi");
+  });
+  it("collapses a doubled Subject: prefix", () => {
+    expect(cleanTouchOutput("Subject: Subject: Grow with Google Ads")).toBe(
+      "Subject: Grow with Google Ads",
+    );
+  });
+  it("normalizes a bare greeting to the merge tag", () => {
+    const out = cleanTouchOutput("Subject: Hello\n\nHi there,\n\nBody text.");
+    expect(out).toContain("Hi {{first_name|there}},");
+    expect(out).not.toMatch(/^Hi there,$/m);
+  });
+  it("leaves a correct greeting untouched", () => {
+    const out = cleanTouchOutput("Subject: X\n\nHi {{first_name|there}},\n\nBody.");
+    expect(out).toContain("Hi {{first_name|there}},");
+  });
+});
+
+describe("real-world regression: flashdispatchservices run", () => {
+  // Verbatim Touch 1 output that FAILED QA before normalization: the model
+  // doubled the "Subject:" prefix and dropped the merge tag from the greeting.
+  const rawTouch1 = `Subject: Subject: Improve Your Online Visibility with Google Ads
+
+Hi there,
+
+We noticed that your site doesn't currently have a Meta Pixel or Google Ads tag, which means you might be missing out on potential customers who are searching for logistics and transportation services online. Could implementing Google Ads help Flashdispatchservices reach more of these valuable leads?
+
+${signature}`;
+
+  it("normalizes the doubled subject and bare greeting, then passes QA", () => {
+    const cleaned = cleanTouchOutput(rawTouch1);
+    expect(cleaned).toContain("Subject: Improve Your Online Visibility with Google Ads");
+    expect(cleaned).not.toMatch(/Subject:\s*Subject:/i);
+    expect(cleaned).toContain("Hi {{first_name|there}},");
+
+    const v = validateTouch(1, cleaned, ctx);
+    expect(v.problems).toEqual([]);
+    expect(v.ok).toBe(true);
+  });
+
+  it("would have failed QA without normalization", () => {
+    expect(validateTouch(1, rawTouch1, ctx).ok).toBe(false);
   });
 });
 
